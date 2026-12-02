@@ -7,6 +7,8 @@ import { supabase } from '../../lib/supabase'
 import toast from 'react-hot-toast'
 import { enabledModules, moduleForPath } from '../../lib/features'
 import { canAccess } from '../../lib/permissions'
+import IncomingOrders from '../IncomingOrders'
+import IdleGuard from '../IdleGuard'
 import './AppShell.css'
 import './AppShellExtra.css'
 
@@ -16,6 +18,7 @@ const NAV = [
   { path: '/tables',       icon: '🍽️', label: 'Tables & QR' },
   { path: '/orders',       icon: '📋', label: 'Orders' },
   { path: '/kitchen',      icon: '👨‍🍳', label: 'Kitchen Display' },
+  { path: '/print-station', icon: '🖨️', label: 'Print Station', module: 'kitchen' },
   { path: '/pos',          icon: '💵', label: 'Billing & POS' },
   { section: 'Hotel' },
   { path: '/rooms',        icon: '🛏️', label: 'Rooms' },
@@ -37,6 +40,7 @@ const NAV = [
 export default function AppShell() {
   const navigate  = useNavigate()
   const location  = useLocation()
+  const display   = new URLSearchParams(location.search).get('display') === '1'   // Kitchen / Bar screen window (no sidebar)
   const { staff, tenant, isOnline, pendingSyncCount, sidebarOpen, setSidebarOpen } = useStore()
   const sub = useStore(s => s.sub)
 
@@ -64,15 +68,15 @@ export default function AppShell() {
 
   // hide disabled modules and empty sections
   // module enabled for the restaurant AND allowed for this staff role
-  const show = path => enabled.has(path.slice(1)) && (!staff?.role || canAccess(staff.role, path))
+  const show = it => enabled.has(it.module || it.path.slice(1)) && (!staff?.role || canAccess(staff.role, it.path))
   const visibleNav = NAV.filter((item, i) => {
     if (item.section) {
       for (let j = i + 1; j < NAV.length && !NAV[j].section; j++) {
-        if (show(NAV[j].path)) return true
+        if (show(NAV[j])) return true
       }
       return false
     }
-    return show(item.path)
+    return show(item)
   })
 
   // payment reminder (owner / manager only)
@@ -86,7 +90,7 @@ export default function AppShell() {
     : 'SB'
 
   return (
-    <div className={`shell ${sidebarOpen ? '' : 'sidebar-collapsed'}`}>
+    <div className={`shell ${sidebarOpen ? '' : 'sidebar-collapsed'} ${display ? 'display-mode' : ''}`}>
       <aside className="sidebar">
         <div className="sb-head">
           <div className="sb-brand">
@@ -168,6 +172,8 @@ export default function AppShell() {
         )}
       </main>
 
+      <IdleGuard />
+      {!display && <IncomingOrders />}
       {!sidebarOpen && <button className="sb-edge" onClick={() => setSidebarOpen(true)} aria-label="Open menu">›</button>}
       {sidebarOpen && <div className="sidebar-overlay" onClick={() => setSidebarOpen(false)} />}
     </div>
