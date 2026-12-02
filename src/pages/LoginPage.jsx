@@ -1,28 +1,29 @@
-// src/pages/LoginPage.jsx
+// src/pages/LoginPage.jsx  (Login — EN / සිං / த)
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import toast from 'react-hot-toast'
 import LogoMark from '../components/Logo'
+import LanguageSwitcher from '../components/LanguageSwitcher'
+import { useI18n } from '../lib/i18n'
 import './LoginPage.css'
 
 export default function LoginPage() {
   const navigate = useNavigate()
+  const { t } = useI18n()
   const [email, setEmail]     = useState('')
   const [password, setPass]   = useState('')
+  const [show, setShow]       = useState(false)
   const [loading, setLoading] = useState(false)
 
   async function handleLogin(e) {
     e.preventDefault()
-    if (!email || !password) {
-      toast.error('Please enter email and password')
-      return
-    }
+    if (!email || !password) { toast.error(t('login.needBoth')); return }
     setLoading(true)
     try {
-      const { data: auth, error } = await supabase.auth.signInWithPassword({ email, password })
+      const { data: auth, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
       if (error) throw error
-      toast.success('Welcome to SmartBiz!')
+      toast.success(t('login.welcome'))
       const { data: staffRow } = await supabase.from('staff').select('id').eq('auth_id', auth.user.id).maybeSingle()
       if (!staffRow) {
         const { data: isAdmin } = await supabase.rpc('is_platform_admin')
@@ -31,7 +32,7 @@ export default function LoginPage() {
       }
       navigate('/dashboard')
     } catch (err) {
-      toast.error(err.message || 'Login failed')
+      toast.error(err.message || t('login.failed'))
     } finally {
       setLoading(false)
     }
@@ -39,57 +40,45 @@ export default function LoginPage() {
 
   return (
     <div className="login-page">
-      <div className="login-bg" />
       <div className="login-grid" />
-      <div className="corner tl" />
-      <div className="corner br" />
 
-      <div className="login-card">
-        <div className="brand">
-          <LogoMark size={46} />
-          <div>
-            <div className="brand-name">Smart<span>Biz</span></div>
-            <div className="brand-sub">RESTAURANT MANAGEMENT SYSTEM</div>
+      <div className="login-wrap">
+        <div className="login-lang"><LanguageSwitcher /></div>
+
+        <div className="login-card">
+          <div className="brand">
+            <LogoMark size={56} />
+            <div>
+              <div className="brand-name">Smart<span>Biz</span></div>
+              <div className="brand-sub">{t('brand.sub')}</div>
+            </div>
           </div>
+
+          <h1 className="login-title">{t('login.title')}</h1>
+          <p className="login-sub">{t('login.sub')}</p>
+
+          <form onSubmit={handleLogin}>
+            <label className="lg-label">{t('login.email')}</label>
+            <input className="lg-input" type="email" placeholder={t('login.emailPh')}
+                   value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" />
+
+            <label className="lg-label">{t('login.password')}</label>
+            <div className="lg-pass">
+              <input className="lg-input" type={show ? 'text' : 'password'} placeholder={t('login.passwordPh')}
+                     value={password} onChange={e => setPass(e.target.value)} autoComplete="current-password" />
+              <button type="button" className="lg-eye" onClick={() => setShow(s => !s)}
+                      aria-label={show ? t('hide') : t('show')}>{show ? '🙈' : '👁'}</button>
+            </div>
+
+            <button className="login-btn" type="submit" disabled={loading}>
+              {loading ? t('login.loading') : <>⇥ {t('login.btn')}</>}
+            </button>
+          </form>
         </div>
 
-        <h1 className="login-title">Welcome back 👋</h1>
-        <p className="login-sub">Sign in to your workspace to manage your business.</p>
-
-        <form onSubmit={handleLogin}>
-          <div className="fg">
-            <label className="label">Email address</label>
-            <input
-              className="input"
-              type="email"
-              placeholder="admin@smartbiz.lk"
-              value={email}
-              onChange={e => setEmail(e.target.value)}
-              autoComplete="email"
-            />
-          </div>
-          <div className="fg">
-            <label className="label">Password</label>
-            <input
-              className="input"
-              type="password"
-              placeholder="••••••••"
-              value={password}
-              onChange={e => setPass(e.target.value)}
-              autoComplete="current-password"
-            />
-          </div>
-
-          <button className="login-btn" type="submit" disabled={loading}>
-            {loading ? '⏳ Signing in...' : '🚀 Sign in to SmartBiz'}
-          </button>
-        </form>
-
-        <div className="login-footer" style={{ marginBottom: 8 }}>
-          Need an account? Contact <span>SmartBiz</span> · info.smartbizsoftwares@gmail.com
-        </div>
         <div className="login-footer">
-          Powered by <span>SmartBiz</span> · Multi-tenant Cloud Platform
+          {t('login.contact')} info.smartbizsoftwares@gmail.com
+          <br />{t('login.powered')}
         </div>
       </div>
     </div>
