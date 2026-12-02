@@ -1,6 +1,6 @@
 // src/store/useStore.js
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { persist, createJSONStorage } from 'zustand/middleware'
 
 export const useStore = create(
   persist(
@@ -46,6 +46,7 @@ export const useStore = create(
     }),
     {
       name: 'smartbiz-store',
+      storage: createJSONStorage(() => sessionStorage),   // cleared when the tab / app is closed
       partialize: (s) => ({
         // Only persist these fields (not transient UI state)
         user: s.user,
