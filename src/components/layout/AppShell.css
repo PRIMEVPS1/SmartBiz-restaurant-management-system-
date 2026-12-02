@@ -364,3 +364,7 @@ body { font-family: 'DM Sans', sans-serif; background: var(--bg); color: var(--t
 
 /* ── PURPLE STATUS ──────────────────────── */
 .inv-status-pill.purple { background:var(--purple-s); color:var(--purple); }
+
+/* Kitchen / Bar display window: full screen, no sidebar */
+.shell.display-mode .sidebar, .shell.display-mode .sb-edge, .shell.display-mode .sidebar-overlay { display:none !important; }
+.shell.display-mode .main-content { margin-left:0 !important; width:100%; }

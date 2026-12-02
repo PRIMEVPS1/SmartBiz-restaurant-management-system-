@@ -6,13 +6,17 @@ import { supabase } from '../lib/supabase'
 import { localGetAll, localPut, offlineWrite } from '../lib/offlineDB'
 import { useStore } from '../store/useStore'
 import { isOnline } from '../lib/supabase'
+import { calcTotals, vatOn } from '../lib/pricing'
+import { consumeByRecipe } from '../lib/inventoryEngine'
+import { agentAlive, agentPrint } from '../lib/printAgent'
 import toast from 'react-hot-toast'
 import './BillingPage.css'
 
 const PAY_METHODS = [
   { k:'cash',   icon:'💵', label:'Cash'   },
   { k:'card',   icon:'💳', label:'Card'   },
-  { k:'mobile', icon:'📱', label:'Mobile' },
+  { k:'mobile', icon:'📱', label:'QR / Mobile' },
+  { k:'bank',   icon:'🏦', label:'Bank'   },
 ]
 
 export default function BillingPage() {
@@ -28,6 +32,9 @@ export default function BillingPage() {
   const [cart,       setCart]      = useState([])
   const [search,     setSearch]    = useState('')
   const [payMethod,  setPayMethod] = useState('cash')
+  const [tip,        setTip]       = useState('')
+  const [payRef,     setPayRef]    = useState('')
+  const [cashGiven,  setCashGiven] = useState('')
   const [discount,   setDiscount]  = useState(0)
   const [byob,       setByob]      = useState(0)
   const [loading,    setLoading]   = useState(true)
@@ -108,13 +115,15 @@ export default function BillingPage() {
         menu_item_id: c.menu_item_id, name: c.name, price: c.price,
         quantity: c.quantity, notes: c.notes, status: 'pending',
         synced: false, created_at: new Date().toISOString(),
+        // cashier / manager / owner enter orders themselves → no acceptance step
+        ...(['owner', 'manager', 'cashier'].includes(staff?.role) ? { accepted_at: new Date().toISOString() } : {}),
       }))
       for (const item of newItems) {
         await offlineWrite('order_items', 'INSERT', item, 'order_items')
       }
-      // Auto-deduct inventory if online
+      // Auto-deduct inventory (by the restaurant's inventory mode) if online
       if (isOnline()) {
-        await deductInventory(newItems)
+        await consumeInventory(newItems)
       }
       const allItems = [...items, ...newItems]
       await recalcOrder(allItems)
@@ -124,6 +133,16 @@ export default function BillingPage() {
   }
 
   // ── Inventory auto-deduct ──────────────────────────────
+  async function consumeInventory(newItems) {
+    const mode = tenant?.inventory_mode || 'simple'
+    if (mode === 'off') return
+    if (mode === 'simple') return deductInventory(newItems)
+    try {
+      const low = await consumeByRecipe({ tenant, staff, orderItems: newItems })
+      low.forEach(m => toast(`⚠️ Low stock: ${m}`, { duration: 4000 }))
+    } catch (e) { console.error('Recipe deduct error:', e) }
+  }
+
   async function deductInventory(orderItems) {
     try {
       for (const oi of orderItems) {
@@ -155,13 +174,9 @@ export default function BillingPage() {
   }
 
   async function recalcOrder(allItems) {
-    const sc_rate  = tenant?.service_charge ?? 10
-    const tax_rate = tenant?.tax_rate ?? 8
-    const subtotal = allItems.filter(i => i.status !== 'cancelled').reduce((s, i) => s + (i.price * i.quantity), 0)
-    const sc       = parseFloat((subtotal * sc_rate / 100).toFixed(2))
-    const tax      = parseFloat(((subtotal + sc) * tax_rate / 100).toFixed(2))
-    const disc     = parseFloat(discount || 0)
-    const total    = parseFloat((subtotal + sc + tax - disc).toFixed(2))
+    const disc = parseFloat(discount || 0)
+    const T = calcTotals({ items: allItems, tenant, discount: disc })
+    const subtotal = T.subtotal, sc = T.sc, tax = T.tax, total = T.total
     const updated  = { ...order, subtotal, service_charge: sc, tax, discount: disc, total, status: 'preparing', updated_at: new Date().toISOString() }
     await offlineWrite('orders', 'UPDATE', updated, 'orders')
     setOrder(updated)
@@ -194,6 +209,16 @@ export default function BillingPage() {
     setSplits(prev => prev.map(s => s.index === idx ? { ...s, [field]: val } : s))
   }
 
+  // free the table after the bill is paid
+  async function releaseTable() {
+    try {
+      if (!order?.table_id) return
+      const all = await localGetAll('restaurant_tables')
+      const t = all.find(x => x.id === order.table_id)
+      if (t) await offlineWrite('restaurant_tables', 'UPDATE', { ...t, status: 'available', updated_at: new Date().toISOString() }, 'restaurant_tables')
+    } catch (e) { console.error('release table', e) }
+  }
+
   async function settleSplit() {
     const totalSplit = splits.reduce((s, sp) => s + Number(sp.amount), 0)
     if (Math.abs(totalSplit - total) > 0.5) {
@@ -224,6 +249,7 @@ export default function BillingPage() {
 
       const updated = { ...order, status: 'billed', updated_at: new Date().toISOString() }
       await offlineWrite('orders', 'UPDATE', updated, 'orders')
+      await releaseTable()
       toast.success('✅ Split bill settled!')
       setSplitModal(false)
       navigate('/tables')
@@ -240,27 +266,73 @@ export default function BillingPage() {
         tax: order.tax || tax, discount: order.discount || discount, total,
         byob_bottles: byob, corkage,
         payment_method: payMethod, payment_status: 'paid',
+        tip: tipN,
+        payments: [{ method: payMethod, amount: Number(total.toFixed(2)), ref: payRef || null,
+                     cash_given: payMethod === 'cash' && cashGiven ? Number(cashGiven) : null,
+                     change: payMethod === 'cash' && Number(cashGiven) > total + tipN ? Number((Number(cashGiven) - total - tipN).toFixed(2)) : 0 }],
         cashier_id: staff?.id, paid_at: new Date().toISOString(),
         synced: false, created_at: new Date().toISOString(),
       }
       await offlineWrite('bills', 'INSERT', bill, 'bills')
       const updated = { ...order, status: 'billed', updated_at: new Date().toISOString() }
       await offlineWrite('orders', 'UPDATE', updated, 'orders')
+      await releaseTable()
       toast.success('✅ Bill settled!')
       navigate('/tables')
     } catch(e) { toast.error('Settlement failed') }
   }
 
-  function printReceipt() {
-    setPrinting(true)
-    setTimeout(() => { window.print(); setPrinting(false) }, 300)
+  // plain-text receipt for the SmartBiz Print Agent (ESC/POS thermal printers, any brand)
+  function buildReceiptJob() {
+    const m = n => 'Rs. ' + Number(n || 0).toFixed(2)
+    const L = []
+    const c = (text, o = {}) => L.push({ text, align: 'center', ...o })
+    c(tenant?.name || 'SmartBiz', { bold: true, size: 2 })
+    if (tenant?.address) c(tenant.address)
+    if (tenant?.phone) c('Tel: ' + tenant.phone)
+    if (vatOn(tenant) && tenant?.vat_number) c('VAT No: ' + tenant.vat_number)
+    c(vatOn(tenant) ? 'TAX INVOICE' : 'RECEIPT', { bold: true })
+    c(new Date().toLocaleString() + (order?.order_number ? ' ' + order.order_number : '') + (order?.restaurant_tables?.number ? ' T' + order.restaurant_tables.number : ''))
+    L.push({ rule: true })
+    items.filter(i => i.status !== 'cancelled').forEach(i => L.push({ text: `${i.quantity} x ${i.name}`, pair: m(i.price * i.quantity) }))
+    L.push({ rule: true })
+    L.push({ text: 'Subtotal', pair: m(subtotal) })
+    if (sc > 0) L.push({ text: `Service charge ${T.scRate}%`, pair: m(sc) })
+    if (vatOn(tenant)) L.push({ text: `VAT ${tenant?.tax_rate}%${T.incl ? ' (incl.)' : ''}`, pair: m(tax) })
+    if (discount > 0) L.push({ text: 'Discount', pair: '-' + m(discount) })
+    if (corkage > 0) L.push({ text: `Corkage (BYOB x${byob})`, pair: m(corkage) })
+    L.push({ rule: true })
+    L.push({ text: 'TOTAL', pair: m(total), bold: true, size: 2 })
+    if (tipN > 0) L.push({ text: 'Tip', pair: m(tipN) })
+    L.push({ text: 'Paid by', pair: PAY_METHODS.find(p => p.k === payMethod)?.label || payMethod })
+    L.push({ rule: true })
+    c(tenant?.receipt_footer || 'Thank you! Come again.')
+    c('Powered by SmartBiz')
+    return { role: 'receipt', lines: L }
   }
 
-  const subtotal = items.filter(i => i.status !== 'cancelled').reduce((s, i) => s + (i.price * i.quantity), 0)
-  const sc       = subtotal * (tenant?.service_charge ?? 10) / 100
-  const tax      = (subtotal + sc) * (tenant?.tax_rate ?? 8) / 100
+  async function printReceipt() {
+    setPrinting(true)
+    try {
+      if (await agentAlive()) {                       // Print Agent installed on this computer → straight to the receipt printer
+        await agentPrint(buildReceiptJob())
+        toast.success('Receipt sent to the printer 🖨️')
+        setPrinting(false)
+        return
+      }
+    } catch (e) {
+      toast.error('Print Agent: ' + (e.message || 'failed') + ' — using the browser print instead')
+    }
+    setTimeout(() => { window.print(); setPrinting(false) }, 300)       // no agent → normal browser print
+  }
+
+  const T        = calcTotals({ items, tenant, discount: discount || 0 })
+  const subtotal = T.subtotal
+  const sc       = T.sc
+  const tax      = T.tax
   const corkage  = byob * Number(tenant?.corkage_fee || 0)
-  const total    = subtotal + sc + tax - (discount || 0) + corkage
+  const total    = T.total + corkage
+  const tipN     = Number(tip) || 0
   const cartTotal = cart.reduce((s, c) => s + (c.price * c.quantity), 0)
 
   const sections = useMemo(() => {
@@ -363,7 +435,8 @@ export default function BillingPage() {
             {items.filter(i => i.status !== 'cancelled').map(item => (
               <div key={item.id} className="oi-row">
                 <div className="oi-qty">{item.quantity}×</div>
-                <div className="oi-name">{item.name}{item.notes && <div className="oi-note">{item.notes}</div>}</div>
+                <div className="oi-name">{item.name}{item.notes && <div className="oi-note">{item.notes}</div>}
+                  {item.accepted_at === null && item.status !== 'cancelled' && <div className="oi-note" style={{ color: '#ffb74d' }}>⏳ waiting for cashier</div>}</div>
                 <div className="oi-price">Rs. {(item.price * item.quantity).toLocaleString()}</div>
               </div>
             ))}
@@ -397,7 +470,7 @@ export default function BillingPage() {
         <div className="bill-summary">
           <div className="bs-row"><span>Subtotal</span><span>Rs. {subtotal.toLocaleString()}</span></div>
           <div className="bs-row"><span>Service ({tenant?.service_charge ?? 10}%)</span><span>Rs. {sc.toFixed(0)}</span></div>
-          <div className="bs-row"><span>Tax ({tenant?.tax_rate ?? 8}%)</span><span>Rs. {tax.toFixed(0)}</span></div>
+          {vatOn(tenant) && <div className="bs-row"><span>VAT ({tenant?.tax_rate ?? 0}%){T.incl ? ' incl.' : ''}</span><span>Rs. {tax.toFixed(0)}</span></div>}
           <div className="bs-row">
             <span>Discount</span>
             <input type="number" className="discount-input" value={discount} onChange={e => setDiscount(Number(e.target.value))} placeholder="0" min="0" />
@@ -415,6 +488,12 @@ export default function BillingPage() {
           <div className="bs-divider" />
           <div className="bs-row bs-total"><span>TOTAL</span><span>Rs. {total.toFixed(0)}</span></div>
 
+          <div className="bs-row">
+            <span>Tip</span>
+            <input type="number" className="discount-input" value={tip} onChange={e => setTip(e.target.value)} placeholder="0" min="0" />
+          </div>
+          {tipN > 0 && <div className="bs-row"><span>Customer pays</span><strong>Rs. {(total + tipN).toFixed(0)}</strong></div>}
+
           <div className="pay-label">Payment Method</div>
           <div className="pay-methods">
             {PAY_METHODS.map(p => (
@@ -423,6 +502,26 @@ export default function BillingPage() {
               </button>
             ))}
           </div>
+
+          {payMethod === 'cash' && (
+            <>
+              <div className="bs-row"><span>Cash received</span>
+                <input type="number" className="discount-input" value={cashGiven} onChange={e => setCashGiven(e.target.value)} placeholder="0" min="0" />
+              </div>
+              {Number(cashGiven) > total + tipN && <div className="bs-row"><span>Change</span><strong>Rs. {(Number(cashGiven) - total - tipN).toFixed(0)}</strong></div>}
+            </>
+          )}
+          {payMethod !== 'cash' && (
+            <div className="bs-row"><span>Reference / approval no.</span>
+              <input className="discount-input" style={{ width: 130 }} value={payRef} onChange={e => setPayRef(e.target.value)} placeholder="optional" />
+            </div>
+          )}
+          {payMethod === 'mobile' && tenant?.pay_qr_url && (
+            <div style={{ textAlign: 'center', margin: '8px 0' }}>
+              <img src={tenant.pay_qr_url} alt="Pay QR" style={{ width: 190, maxWidth: '100%', background: '#fff', borderRadius: 10, padding: 4 }} />
+              <div className="split-label">Scan to pay Rs. {(total + tipN).toFixed(0)}</div>
+            </div>
+          )}
 
           <button className="settle-btn" onClick={settleBill} disabled={!items.length}>✅ Settle & Close</button>
 
@@ -497,6 +596,8 @@ export default function BillingPage() {
           <div className="receipt-biz">{tenant?.name || 'SmartBiz'}</div>
           {tenant?.address && <div className="receipt-addr">{tenant.address}</div>}
           {tenant?.phone && <div className="receipt-addr">Tel: {tenant.phone}</div>}
+          {vatOn(tenant) && tenant?.vat_number && <div className="receipt-addr">VAT No: {tenant.vat_number}</div>}
+          <div className="receipt-addr" style={{ fontWeight: 700, marginTop: 2 }}>{vatOn(tenant) ? 'TAX INVOICE' : 'RECEIPT'}</div>
           <div className="receipt-addr">{new Date().toLocaleString()}{order?.order_number ? ` · ${order.order_number}` : ''}{order?.restaurant_tables?.number ? ` · Table ${order.restaurant_tables.number}` : ''}</div>
           <div className="receipt-line" />
         </div>
@@ -511,11 +612,13 @@ export default function BillingPage() {
         <div className="receipt-line" />
         <div className="receipt-row"><span>Subtotal</span><span>Rs. {subtotal.toFixed(2)}</span></div>
         <div className="receipt-row"><span>Service Charge</span><span>Rs. {sc.toFixed(2)}</span></div>
-        <div className="receipt-row"><span>Tax</span><span>Rs. {tax.toFixed(2)}</span></div>
+        {vatOn(tenant) && <div className="receipt-row"><span>VAT {tenant?.tax_rate}%{T.incl ? ' (incl.)' : ''}</span><span>Rs. {tax.toFixed(2)}</span></div>}
         {discount > 0 && <div className="receipt-row"><span>Discount</span><span>-Rs. {discount.toFixed(2)}</span></div>}
         {corkage > 0 && <div className="receipt-row"><span>Corkage (BYOB x{byob})</span><span>Rs. {corkage.toFixed(2)}</span></div>}
         <div className="receipt-line" />
         <div className="receipt-total"><span>TOTAL</span><span>Rs. {total.toFixed(2)}</span></div>
+        {tipN > 0 && <div className="receipt-row"><span>Tip</span><span>Rs. {tipN.toFixed(2)}</span></div>}
+        <div className="receipt-row"><span>Paid by</span><span>{(PAY_METHODS.find(p => p.k === payMethod)?.label || payMethod)}</span></div>
         <div className="receipt-foot">{tenant?.receipt_footer || 'Thank you! Come again.'}<div className="receipt-powered">Powered by SmartBiz</div></div>
       </div>, document.body)}
     </div>

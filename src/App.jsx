@@ -13,6 +13,7 @@ import Dashboard        from './pages/Dashboard'
 import TablesPage       from './pages/TablesPage'
 import OrdersPage       from './pages/OrdersPage'
 import KitchenPage      from './pages/KitchenPage'
+import PrintStationPage from './pages/PrintStationPage'
 import BillingPage      from './pages/BillingPage'
 import MenuPage         from './pages/MenuPage'
 import ModifiersPage    from './pages/ModifiersPage'
@@ -157,6 +158,7 @@ export default function App() {
           <Route path="orders"           element={<RoleRoute path="/orders"><OrdersPage /></RoleRoute>} />
           <Route path="orders/:id"       element={<RoleRoute path="/orders"><OrdersPage /></RoleRoute>} />
           <Route path="kitchen"          element={<RoleRoute path="/kitchen"><KitchenPage /></RoleRoute>} />
+          <Route path="print-station"    element={<RoleRoute path="/print-station"><PrintStationPage /></RoleRoute>} />
           <Route path="pos"              element={<RoleRoute path="/pos"><BillingPage /></RoleRoute>} />
           <Route path="pos/:orderId"     element={<RoleRoute path="/pos"><BillingPage /></RoleRoute>} />
           <Route path="menu"             element={<RoleRoute path="/menu"><MenuPage /></RoleRoute>} />

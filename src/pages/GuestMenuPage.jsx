@@ -144,7 +144,9 @@ export default function CustomerMenu() {
     <div className="cm-done">
       <div className="cm-done-icon">✅</div>
       <h2>Order Placed!</h2>
-      <p>Your order has been sent to the kitchen.<br />Our team will serve you shortly.</p>
+      <p>{tenant?.order_accept_mode === 'cashier'
+        ? <>Your order was sent to our cashier.<br />It goes to the kitchen as soon as it is confirmed.</>
+        : <>Your order has been sent to the kitchen.<br />Our team will serve you shortly.</>}</p>
       <div className="cm-done-table">📍 {table.number}</div>
       <button className="cm-back-btn" onClick={() => { setCart([]); setStep('menu') }}>Order More</button>
     </div>

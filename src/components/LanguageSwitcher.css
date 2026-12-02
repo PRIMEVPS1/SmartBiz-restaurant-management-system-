@@ -4,7 +4,7 @@
   min-width: 46px; height: 40px; padding: 0 12px; border-radius: 12px; cursor: pointer;
   border: 1px solid rgba(255,255,255,.35); background: transparent; color: #fff;
   font-size: 14px; font-weight: 600; transition: all .15s;
-  font-family: 'Noto Sans Sinhala','Noto Sans Tamil','DM Sans',sans-serif;
+  font-family: var(--font-ui);
 }
 .lang-sw button:hover { background: rgba(255,255,255,.12); }
 .lang-sw button.on { background: #fff; color: #0f172a; border-color: #fff; }

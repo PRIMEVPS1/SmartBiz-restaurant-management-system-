@@ -1,0 +1,621 @@
+-- ═══════════════════════════════════════════════════════
+-- SmartBiz — ALL PATCHES IN ONE FILE (06 → 13, correct order)
+-- Safe to run more than once. Run this ONE file in Supabase → SQL Editor.
+-- ═══════════════════════════════════════════════════════
+
+
+-- ################ 06_admin_edit_delete.sql ################
+-- ═══════════════════════════════════════════════════════
+-- SmartBiz — PATCH 06  (run AFTER 05)
+--  • Super Admin: edit restaurant info
+--  • Super Admin: secure delete restaurant (+ audit log)
+--  • admin_list_tenants now also returns address
+-- ═══════════════════════════════════════════════════════
+
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS features JSONB DEFAULT '{}'::jsonb;
+
+-- 1. Audit log (no direct access; written only by functions)
+CREATE TABLE IF NOT EXISTS admin_audit_log (
+  id               BIGSERIAL PRIMARY KEY,
+  admin_auth_id    UUID,
+  action           TEXT NOT NULL,
+  target_tenant_id UUID,
+  snapshot         JSONB,
+  created_at       TIMESTAMPTZ DEFAULT now()
+);
+ALTER TABLE admin_audit_log ENABLE ROW LEVEL SECURITY;
+
+-- 2. List (adds address)
+CREATE OR REPLACE FUNCTION admin_list_tenants()
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT is_platform_admin() THEN RAISE EXCEPTION 'Not allowed'; END IF;
+  RETURN COALESCE((
+    SELECT jsonb_agg(jsonb_build_object(
+      'id', t.id, 'name', t.name, 'slug', t.slug, 'plan', t.plan, 'active', t.active,
+      'phone', t.phone, 'email', t.email, 'address', t.address, 'logo_url', t.logo_url,
+      'features', t.features, 'created_at', t.created_at,
+      'staff_count',  (SELECT count(*) FROM staff  s WHERE s.tenant_id = t.id),
+      'orders_count', (SELECT count(*) FROM orders o WHERE o.tenant_id = t.id),
+      'last_order_at',(SELECT max(created_at) FROM orders o WHERE o.tenant_id = t.id)
+    ) ORDER BY t.created_at DESC) FROM tenants t), '[]'::jsonb);
+END $$;
+
+-- 3. Edit info
+CREATE OR REPLACE FUNCTION admin_update_tenant_info(
+  p_id UUID, p_name TEXT, p_slug TEXT, p_email TEXT, p_phone TEXT, p_address TEXT)
+RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_slug TEXT;
+BEGIN
+  IF NOT is_platform_admin() THEN RAISE EXCEPTION 'Not allowed'; END IF;
+  IF length(trim(COALESCE(p_name,''))) < 2 THEN RAISE EXCEPTION 'Restaurant name required'; END IF;
+
+  v_slug := trim(both '-' from regexp_replace(lower(trim(COALESCE(p_slug,''))), '[^a-z0-9]+', '-', 'g'));
+  IF v_slug = '' THEN RAISE EXCEPTION 'Short ID required'; END IF;
+  IF EXISTS (SELECT 1 FROM tenants WHERE slug = v_slug AND id <> p_id) THEN
+    RAISE EXCEPTION 'Short ID "%" already taken', v_slug;
+  END IF;
+
+  UPDATE tenants SET
+    name    = trim(p_name),
+    slug    = v_slug,
+    email   = NULLIF(trim(COALESCE(p_email,'')), ''),
+    phone   = NULLIF(trim(COALESCE(p_phone,'')), ''),
+    address = NULLIF(trim(COALESCE(p_address,'')), '')
+  WHERE id = p_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Restaurant not found'; END IF;
+
+  INSERT INTO admin_audit_log (admin_auth_id, action, target_tenant_id, snapshot)
+  VALUES (auth.uid(), 'edit_tenant', p_id,
+          jsonb_build_object('name', p_name, 'slug', v_slug, 'email', p_email, 'phone', p_phone, 'address', p_address));
+END $$;
+
+-- 4. Secure delete
+--    server rules: platform admin only · tenant must be suspended · slug must match
+--    · cannot delete the admin's own restaurant · snapshot saved to audit log
+CREATE OR REPLACE FUNCTION admin_delete_tenant(p_id UUID, p_confirm_slug TEXT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  t       tenants%ROWTYPE;
+  r       RECORD;
+  pass    INT := 0;
+  left_n  INT;
+  did     BOOLEAN;
+  snap    JSONB;
+BEGIN
+  IF NOT is_platform_admin() THEN RAISE EXCEPTION 'Not allowed'; END IF;
+
+  SELECT * INTO t FROM tenants WHERE id = p_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Restaurant not found'; END IF;
+  IF t.active THEN RAISE EXCEPTION 'Suspend the restaurant (and save) before deleting'; END IF;
+  IF lower(trim(COALESCE(p_confirm_slug,''))) <> lower(t.slug) THEN
+    RAISE EXCEPTION 'Short ID does not match';
+  END IF;
+  IF EXISTS (SELECT 1 FROM staff WHERE auth_id = auth.uid() AND tenant_id = p_id) THEN
+    RAISE EXCEPTION 'You cannot delete your own restaurant';
+  END IF;
+
+  snap := jsonb_build_object(
+    'tenant', to_jsonb(t),
+    'staff_count',  (SELECT count(*) FROM staff  WHERE tenant_id = p_id),
+    'orders_count', (SELECT count(*) FROM orders WHERE tenant_id = p_id)
+  );
+  INSERT INTO admin_audit_log (admin_auth_id, action, target_tenant_id, snapshot)
+  VALUES (auth.uid(), 'delete_tenant', p_id, snap);
+
+  -- Delete child rows of every table that has tenant_id.
+  -- Repeats passes so FK ordering resolves itself (a failed delete is retried next pass).
+  LOOP
+    pass := pass + 1; did := FALSE; left_n := 0;
+    FOR r IN
+      SELECT c.table_name
+      FROM information_schema.columns c
+      JOIN information_schema.tables  x ON x.table_schema = c.table_schema AND x.table_name = c.table_name
+      WHERE c.table_schema = 'public' AND c.column_name = 'tenant_id'
+        AND x.table_type = 'BASE TABLE' AND c.table_name <> 'tenants'
+    LOOP
+      BEGIN
+        EXECUTE format('DELETE FROM public.%I WHERE tenant_id = $1', r.table_name) USING p_id;
+        did := TRUE;
+      EXCEPTION WHEN foreign_key_violation THEN
+        left_n := left_n + 1;
+      END;
+    END LOOP;
+    EXIT WHEN left_n = 0 OR pass >= 8;
+  END LOOP;
+
+  DELETE FROM tenants WHERE id = p_id;
+
+  RETURN jsonb_build_object('deleted', p_id, 'slug', t.slug);
+END $$;
+
+GRANT EXECUTE ON FUNCTION admin_list_tenants(),
+  admin_update_tenant_info(UUID,TEXT,TEXT,TEXT,TEXT,TEXT),
+  admin_delete_tenant(UUID,TEXT) TO authenticated;
+
+
+-- ################ 07_menu_extras.sql ################
+-- ═══════════════════════════════════════════════════════
+-- SmartBiz — PATCH 07  (run any time after 02)
+--  Menu extras: badge (Best Seller…), calories, Sinhala name/description
+--  (get_qr_menu already returns all item columns, no change needed)
+-- ═══════════════════════════════════════════════════════
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS badge          TEXT;
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS calories       INT;
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS name_si        TEXT;
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS description_si TEXT;
+
+
+-- ################ 08_fix_tenant_rls.sql ################
+-- ═══════════════════════════════════════════════════════
+-- SmartBiz — PATCH 08  (safe to run any time, any number of times)
+-- 1) Fixes tenant-isolation (RLS) policies
+--    Bug: schema.sql tried to add a tenant_id policy to order_item_modifiers
+--    (no tenant_id column) → block failed → modifier_groups, modifiers, voids,
+--    cash_shifts, cash_movements, split_bills had RLS ON but NO policy.
+-- 2) Role-based protection in the DATABASE (not only the UI):
+--    only owner/manager can change staff, menu, categories, modifiers.
+-- ═══════════════════════════════════════════════════════
+
+-- role of the current user inside their own restaurant
+CREATE OR REPLACE FUNCTION my_role()
+RETURNS TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT role FROM staff WHERE auth_id = auth.uid() AND tenant_id = get_tenant_id() LIMIT 1;
+$$;
+GRANT EXECUTE ON FUNCTION my_role() TO authenticated;
+
+-- 1. Open tables: any staff of the restaurant (tenant isolation only)
+DO $$
+DECLARE tbl TEXT;
+BEGIN
+  FOREACH tbl IN ARRAY ARRAY[
+    'rooms','restaurant_tables','customers','reservations','orders','order_items','bills',
+    'inventory_items','inventory_log','sync_queue','voids','cash_shifts','cash_movements','split_bills']
+  LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tbl);
+    EXECUTE format('DROP POLICY IF EXISTS "%s_tenant_policy" ON %I', tbl, tbl);
+    EXECUTE format('CREATE POLICY "%s_tenant_policy" ON %I
+                    USING (tenant_id = get_tenant_id())
+                    WITH CHECK (tenant_id = get_tenant_id())', tbl, tbl);
+  END LOOP;
+END $$;
+
+-- 2. Protected tables: everyone in the restaurant can READ, only owner/manager can WRITE
+DO $$
+DECLARE tbl TEXT;
+BEGIN
+  FOREACH tbl IN ARRAY ARRAY['staff','menu_categories','menu_items','modifier_groups','modifiers']
+  LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tbl);
+    EXECUTE format('DROP POLICY IF EXISTS "%s_tenant_policy" ON %I', tbl, tbl);
+    EXECUTE format('DROP POLICY IF EXISTS "%s_read" ON %I', tbl, tbl);
+    EXECUTE format('DROP POLICY IF EXISTS "%s_write" ON %I', tbl, tbl);
+    EXECUTE format('CREATE POLICY "%s_read" ON %I FOR SELECT USING (tenant_id = get_tenant_id())', tbl, tbl);
+    EXECUTE format('CREATE POLICY "%s_write" ON %I FOR ALL
+                    USING      (tenant_id = get_tenant_id() AND my_role() IN (''owner'',''manager''))
+                    WITH CHECK (tenant_id = get_tenant_id() AND my_role() IN (''owner'',''manager''))', tbl, tbl);
+  END LOOP;
+END $$;
+
+-- 3. menu_item_modifier_groups (no tenant_id) → via menu_items
+ALTER TABLE menu_item_modifier_groups ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "mimgs_policy" ON menu_item_modifier_groups;
+DROP POLICY IF EXISTS "mimgs_read"   ON menu_item_modifier_groups;
+DROP POLICY IF EXISTS "mimgs_write"  ON menu_item_modifier_groups;
+CREATE POLICY "mimgs_read" ON menu_item_modifier_groups FOR SELECT
+  USING (menu_item_id IN (SELECT id FROM menu_items WHERE tenant_id = get_tenant_id()));
+CREATE POLICY "mimgs_write" ON menu_item_modifier_groups FOR ALL
+  USING      (my_role() IN ('owner','manager') AND menu_item_id IN (SELECT id FROM menu_items WHERE tenant_id = get_tenant_id()))
+  WITH CHECK (my_role() IN ('owner','manager') AND menu_item_id IN (SELECT id FROM menu_items WHERE tenant_id = get_tenant_id()));
+
+-- 4. order_item_modifiers (no tenant_id) → via order_items
+ALTER TABLE order_item_modifiers ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "order_item_modifiers_tenant_policy" ON order_item_modifiers;
+DROP POLICY IF EXISTS "oim_policy" ON order_item_modifiers;
+CREATE POLICY "oim_policy" ON order_item_modifiers
+  USING      (order_item_id IN (SELECT id FROM order_items WHERE tenant_id = get_tenant_id()))
+  WITH CHECK (order_item_id IN (SELECT id FROM order_items WHERE tenant_id = get_tenant_id()));
+
+
+-- ################ 09_subscription_and_logins.sql ################
+-- ═══════════════════════════════════════════════════════
+-- SmartBiz — PATCH 09  (run AFTER 06 and 08; safe to re-run)
+--  A. Subscription: paid-until date, monthly fee, grace days, AUTO-LOCK
+--  B. Staff logins: created by Super Admin (or by the owner IF Super Admin allows it)
+--  C. Self-registration of new restaurants is closed (Super Admin only)
+--  D. Disabled staff cannot use the system
+-- ═══════════════════════════════════════════════════════
+
+-- A1. billing table (no direct access; only via functions below)
+CREATE TABLE IF NOT EXISTS tenant_billing (
+  tenant_id          UUID PRIMARY KEY REFERENCES tenants(id) ON DELETE CASCADE,
+  paid_until         DATE,                       -- NULL = no billing rule (never locks)
+  monthly_fee        NUMERIC(10,2) DEFAULT 0,
+  grace_days         INT DEFAULT 3,
+  allow_staff_logins BOOLEAN DEFAULT false,      -- may the OWNER create staff logins?
+  notes              TEXT,
+  updated_at         TIMESTAMPTZ DEFAULT now()
+);
+ALTER TABLE tenant_billing ENABLE ROW LEVEL SECURITY;
+
+CREATE OR REPLACE FUNCTION lk_today() RETURNS DATE LANGUAGE sql STABLE AS $$
+  SELECT (now() AT TIME ZONE 'Asia/Colombo')::date;
+$$;
+
+-- locked = paid_until + grace days has passed
+CREATE OR REPLACE FUNCTION tenant_is_locked(p_tid UUID)
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT COALESCE((SELECT b.paid_until IS NOT NULL AND lk_today() > b.paid_until + COALESCE(b.grace_days, 3)
+                   FROM tenant_billing b WHERE b.tenant_id = p_tid), false);
+$$;
+
+-- tenant of the current user — NULL when the restaurant is locked or the staff member is disabled
+CREATE OR REPLACE FUNCTION get_tenant_id()
+RETURNS UUID LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT s.tenant_id FROM staff s
+  WHERE s.auth_id = auth.uid() AND s.active IS NOT FALSE AND NOT tenant_is_locked(s.tenant_id)
+  LIMIT 1;
+$$;
+
+-- A2. what the app needs to know about the current user's subscription
+CREATE OR REPLACE FUNCTION my_subscription()
+RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE s staff; t tenants; b tenant_billing; dl INT; lk BOOLEAN;
+BEGIN
+  IF auth.uid() IS NULL THEN RETURN NULL; END IF;
+  SELECT * INTO s FROM staff WHERE auth_id = auth.uid() LIMIT 1;
+  IF NOT FOUND THEN RETURN jsonb_build_object('has_restaurant', false); END IF;
+  SELECT * INTO t FROM tenants WHERE id = s.tenant_id;
+  SELECT * INTO b FROM tenant_billing WHERE tenant_id = s.tenant_id;
+  dl := CASE WHEN b.paid_until IS NULL THEN NULL ELSE (b.paid_until - lk_today()) END;
+  lk := b.paid_until IS NOT NULL AND lk_today() > b.paid_until + COALESCE(b.grace_days, 3);
+  RETURN jsonb_build_object(
+    'has_restaurant', true, 'name', t.name, 'role', s.role,
+    'staff_active', COALESCE(s.active, true),
+    'paid_until', b.paid_until, 'days_left', dl,
+    'monthly_fee', COALESCE(b.monthly_fee, 0), 'grace_days', COALESCE(b.grace_days, 3),
+    'locked', COALESCE(lk, false),
+    'allow_staff_logins', COALESCE(b.allow_staff_logins, false));
+END $$;
+GRANT EXECUTE ON FUNCTION my_subscription() TO authenticated;
+
+-- A3. QR menu / QR orders stop working for a locked restaurant
+CREATE OR REPLACE FUNCTION get_qr_menu(p_token TEXT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE t restaurant_tables; ten tenants;
+BEGIN
+  SELECT * INTO t FROM restaurant_tables WHERE qr_code = p_token LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT * INTO ten FROM tenants WHERE id = t.tenant_id AND active AND NOT tenant_is_locked(t.tenant_id);
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object(
+    'table', to_jsonb(t),
+    'tenant', jsonb_build_object('id',ten.id,'name',ten.name,'currency',ten.currency,
+              'service_charge',ten.service_charge,'tax_rate',ten.tax_rate,'logo_url',ten.logo_url),
+    'categories', COALESCE((SELECT jsonb_agg(to_jsonb(c) ORDER BY c.sort_order)
+                  FROM menu_categories c WHERE c.tenant_id = t.tenant_id AND c.active), '[]'::jsonb),
+    'items', COALESCE((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.sort_order)
+                  FROM menu_items i WHERE i.tenant_id = t.tenant_id AND i.is_available), '[]'::jsonb)
+  );
+END $$;
+
+CREATE OR REPLACE FUNCTION place_qr_order(p_token TEXT, p_guest TEXT, p_items JSONB)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE t restaurant_tables; ten tenants; o_id UUID; o_no TEXT;
+        sub NUMERIC := 0; sc NUMERIC; tx NUMERIC; it JSONB; mi menu_items; q INT;
+BEGIN
+  SELECT * INTO t FROM restaurant_tables WHERE qr_code = p_token LIMIT 1;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Invalid QR'; END IF;
+  SELECT * INTO ten FROM tenants WHERE id = t.tenant_id AND active AND NOT tenant_is_locked(t.tenant_id);
+  IF NOT FOUND THEN RAISE EXCEPTION 'Inactive tenant'; END IF;
+  IF jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) = 0 THEN RAISE EXCEPTION 'Empty order'; END IF;
+
+  INSERT INTO orders (tenant_id, order_number, type, table_id, status, guest_count, notes, subtotal, service_charge, tax, total)
+  VALUES (t.tenant_id, '', 'dine_in', t.id, 'pending', 1,
+          CASE WHEN COALESCE(p_guest,'') <> '' THEN 'Guest: ' || left(p_guest,60) ELSE '' END, 0,0,0,0)
+  RETURNING id, order_number INTO o_id, o_no;
+
+  FOR it IN SELECT * FROM jsonb_array_elements(p_items) LOOP
+    q := LEAST(GREATEST(COALESCE((it->>'qty')::INT,1),1),50);
+    SELECT * INTO mi FROM menu_items
+      WHERE id = (it->>'id')::UUID AND tenant_id = t.tenant_id AND is_available;
+    IF FOUND THEN
+      INSERT INTO order_items (tenant_id, order_id, menu_item_id, name, price, quantity, notes, status)
+      VALUES (t.tenant_id, o_id, mi.id, mi.name, mi.price, q, NULLIF(left(COALESCE(it->>'note',''),200),''), 'pending');
+      sub := sub + mi.price * q;
+    END IF;
+  END LOOP;
+  IF sub = 0 THEN RAISE EXCEPTION 'No valid items'; END IF;
+
+  sc := sub * COALESCE(ten.service_charge,0) / 100;
+  tx := (sub + sc) * COALESCE(ten.tax_rate,0) / 100;
+  UPDATE orders SET subtotal = sub, service_charge = sc, tax = tx, total = sub + sc + tx, status = 'confirmed'
+   WHERE id = o_id;
+  UPDATE restaurant_tables SET status = 'occupied' WHERE id = t.id AND status = 'available';
+  RETURN jsonb_build_object('order_id', o_id, 'order_number', o_no, 'total', sub + sc + tx);
+END $$;
+GRANT EXECUTE ON FUNCTION get_qr_menu(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION place_qr_order(TEXT, TEXT, JSONB) TO anon, authenticated;
+
+-- A4. Super Admin: list (superset of patch 06 + billing)
+CREATE OR REPLACE FUNCTION admin_list_tenants()
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT is_platform_admin() THEN RAISE EXCEPTION 'Not allowed'; END IF;
+  RETURN COALESCE((
+    SELECT jsonb_agg(jsonb_build_object(
+      'id', t.id, 'name', t.name, 'slug', t.slug, 'plan', t.plan, 'active', t.active,
+      'phone', t.phone, 'email', t.email, 'address', t.address, 'logo_url', t.logo_url,
+      'features', t.features, 'created_at', t.created_at,
+      'staff_count',  (SELECT count(*) FROM staff  s WHERE s.tenant_id = t.id),
+      'orders_count', (SELECT count(*) FROM orders o WHERE o.tenant_id = t.id),
+      'last_order_at',(SELECT max(created_at) FROM orders o WHERE o.tenant_id = t.id),
+      'paid_until', b.paid_until, 'monthly_fee', COALESCE(b.monthly_fee, 0),
+      'grace_days', COALESCE(b.grace_days, 3), 'allow_staff_logins', COALESCE(b.allow_staff_logins, false),
+      'billing_notes', b.notes,
+      'days_left', CASE WHEN b.paid_until IS NULL THEN NULL ELSE (b.paid_until - lk_today()) END,
+      'locked', COALESCE(b.paid_until IS NOT NULL AND lk_today() > b.paid_until + COALESCE(b.grace_days, 3), false)
+    ) ORDER BY t.created_at DESC)
+    FROM tenants t LEFT JOIN tenant_billing b ON b.tenant_id = t.id), '[]'::jsonb);
+END $$;
+
+CREATE OR REPLACE FUNCTION admin_set_billing(
+  p_id UUID, p_paid_until DATE, p_monthly_fee NUMERIC, p_grace INT, p_allow BOOLEAN, p_notes TEXT)
+RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT is_platform_admin() THEN RAISE EXCEPTION 'Not allowed'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM tenants WHERE id = p_id) THEN RAISE EXCEPTION 'Restaurant not found'; END IF;
+  INSERT INTO tenant_billing (tenant_id, paid_until, monthly_fee, grace_days, allow_staff_logins, notes, updated_at)
+  VALUES (p_id, p_paid_until, COALESCE(p_monthly_fee, 0), GREATEST(COALESCE(p_grace, 3), 0), COALESCE(p_allow, false),
+          NULLIF(trim(COALESCE(p_notes, '')), ''), now())
+  ON CONFLICT (tenant_id) DO UPDATE SET
+    paid_until = EXCLUDED.paid_until, monthly_fee = EXCLUDED.monthly_fee, grace_days = EXCLUDED.grace_days,
+    allow_staff_logins = EXCLUDED.allow_staff_logins, notes = EXCLUDED.notes, updated_at = now();
+  INSERT INTO admin_audit_log (admin_auth_id, action, target_tenant_id, snapshot)
+  VALUES (auth.uid(), 'set_billing', p_id,
+          jsonb_build_object('paid_until', p_paid_until, 'monthly_fee', p_monthly_fee, 'grace_days', p_grace, 'allow_staff_logins', p_allow));
+END $$;
+
+-- B1. Super Admin: staff list of one restaurant
+CREATE OR REPLACE FUNCTION admin_list_staff(p_tenant UUID)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT is_platform_admin() THEN RAISE EXCEPTION 'Not allowed'; END IF;
+  RETURN COALESCE((SELECT jsonb_agg(jsonb_build_object(
+      'id', s.id, 'name', s.name, 'email', s.email, 'role', s.role,
+      'active', COALESCE(s.active, true), 'has_login', s.auth_id IS NOT NULL
+    ) ORDER BY s.role, s.name) FROM staff s WHERE s.tenant_id = p_tenant), '[]'::jsonb);
+END $$;
+
+-- B2. Create a staff LOGIN (the auth user is created by the app with a temporary client,
+--     this function links it to the restaurant). Allowed: Super Admin, or the OWNER when
+--     Super Admin switched "allow staff logins" ON for that restaurant.
+CREATE OR REPLACE FUNCTION create_staff_login(
+  p_tenant_id UUID, p_user_id UUID, p_name TEXT, p_email TEXT, p_role TEXT, p_phone TEXT DEFAULT NULL)
+RETURNS UUID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE ok BOOLEAN := false; u auth.users%ROWTYPE; v_id UUID;
+BEGIN
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Not logged in'; END IF;
+  IF p_role NOT IN ('owner','manager','cashier','waiter','kitchen','receptionist') THEN RAISE EXCEPTION 'Bad role'; END IF;
+  IF length(trim(COALESCE(p_name,''))) < 2 THEN RAISE EXCEPTION 'Name required'; END IF;
+
+  IF is_platform_admin() THEN
+    ok := true;
+  ELSE
+    ok := EXISTS (SELECT 1 FROM staff s JOIN tenant_billing b ON b.tenant_id = s.tenant_id
+                  WHERE s.auth_id = auth.uid() AND s.tenant_id = p_tenant_id
+                    AND s.role = 'owner' AND COALESCE(s.active, true) AND b.allow_staff_logins);
+    IF ok AND p_role = 'owner' THEN RAISE EXCEPTION 'Only SmartBiz admin can create owner logins'; END IF;
+  END IF;
+  IF NOT ok THEN RAISE EXCEPTION 'Not allowed to create logins. Contact SmartBiz.'; END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM tenants WHERE id = p_tenant_id) THEN RAISE EXCEPTION 'Restaurant not found'; END IF;
+  SELECT * INTO u FROM auth.users WHERE id = p_user_id;
+  IF NOT FOUND OR lower(u.email) <> lower(trim(p_email)) THEN RAISE EXCEPTION 'Login user not found'; END IF;
+  IF u.created_at < now() - interval '15 minutes' THEN RAISE EXCEPTION 'This account is not new'; END IF;
+  IF EXISTS (SELECT 1 FROM staff WHERE auth_id = p_user_id) THEN RAISE EXCEPTION 'This login already belongs to a restaurant'; END IF;
+
+  INSERT INTO staff (tenant_id, auth_id, name, email, phone, role)
+  VALUES (p_tenant_id, p_user_id, trim(p_name), lower(trim(p_email)), NULLIF(trim(COALESCE(p_phone,'')),''), p_role)
+  RETURNING id INTO v_id;
+
+  INSERT INTO admin_audit_log (admin_auth_id, action, target_tenant_id, snapshot)
+  VALUES (auth.uid(), 'create_staff_login', p_tenant_id, jsonb_build_object('email', lower(trim(p_email)), 'role', p_role));
+  RETURN v_id;
+END $$;
+
+-- C. Only Super Admin can open a new restaurant
+CREATE OR REPLACE FUNCTION register_restaurant(
+  p_name TEXT, p_slug TEXT, p_owner_name TEXT, p_phone TEXT DEFAULT NULL, p_address TEXT DEFAULT NULL)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_slug TEXT; v_tid UUID; v_email TEXT;
+BEGIN
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Not logged in'; END IF;
+  IF NOT is_platform_admin() THEN
+    RAISE EXCEPTION 'New restaurants are created by SmartBiz only. Contact info.smartbizsoftwares@gmail.com';
+  END IF;
+  IF EXISTS (SELECT 1 FROM staff WHERE auth_id = auth.uid()) THEN RAISE EXCEPTION 'This account already belongs to a restaurant'; END IF;
+  IF length(trim(COALESCE(p_name,''))) < 2 THEN RAISE EXCEPTION 'Restaurant name required'; END IF;
+
+  v_slug := regexp_replace(lower(trim(COALESCE(NULLIF(p_slug,''), p_name))), '[^a-z0-9]+', '-', 'g');
+  v_slug := trim(both '-' from v_slug);
+  IF v_slug = '' THEN v_slug := 'restaurant-' || substr(md5(random()::text),1,6); END IF;
+  IF EXISTS (SELECT 1 FROM tenants WHERE slug = v_slug) THEN RAISE EXCEPTION 'Slug "%" already taken', v_slug; END IF;
+
+  SELECT email INTO v_email FROM auth.users WHERE id = auth.uid();
+  INSERT INTO tenants (name, slug, phone, address, email, currency, service_charge, tax_rate, plan)
+  VALUES (trim(p_name), v_slug, p_phone, p_address, v_email, 'LKR', 10, 0, 'free')
+  RETURNING id INTO v_tid;
+  INSERT INTO staff (tenant_id, auth_id, name, email, role)
+  VALUES (v_tid, auth.uid(), COALESCE(NULLIF(trim(p_owner_name),''), 'Owner'), v_email, 'owner');
+  RETURN jsonb_build_object('tenant_id', v_tid, 'slug', v_slug);
+END $$;
+
+GRANT EXECUTE ON FUNCTION lk_today(), tenant_is_locked(UUID), get_tenant_id(),
+  admin_list_tenants(), admin_set_billing(UUID,DATE,NUMERIC,INT,BOOLEAN,TEXT),
+  admin_list_staff(UUID), create_staff_login(UUID,UUID,TEXT,TEXT,TEXT,TEXT),
+  register_restaurant(TEXT,TEXT,TEXT,TEXT,TEXT) TO authenticated;
+
+
+-- ################ 10_kot_vat_inventory_payments.sql ################
+-- ═══════════════════════════════════════════════════════
+-- SmartBiz — PATCH 10  (run AFTER 08; safe to re-run)
+--  1. Kitchen / Bar order tickets (KOT) — station per menu category
+--  2. VAT on/off per restaurant (+ VAT number, prices incl. VAT)
+--  3. Inventory modes: off | simple | recipe | issue-to-kitchen  (+ recipes)
+--  4. Payments: tip, payment references, more methods, payment QR image
+-- ═══════════════════════════════════════════════════════
+
+-- 1. KOT ─────────────────────────────────────────────
+ALTER TABLE menu_categories ADD COLUMN IF NOT EXISTS station TEXT DEFAULT 'kitchen';   -- kitchen | bar | none
+ALTER TABLE order_items     ADD COLUMN IF NOT EXISTS kot_printed_at TIMESTAMPTZ;
+-- items that already exist must never be printed again
+UPDATE order_items SET kot_printed_at = now() WHERE kot_printed_at IS NULL;
+
+-- 2. VAT ─────────────────────────────────────────────
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS vat_enabled        BOOLEAN DEFAULT false;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS vat_number         TEXT;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS prices_include_vat BOOLEAN DEFAULT false;
+
+-- 3. Inventory ───────────────────────────────────────
+ALTER TABLE tenants         ADD COLUMN IF NOT EXISTS inventory_mode   TEXT DEFAULT 'simple';   -- off | simple | recipe | issue
+ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS kitchen_quantity NUMERIC(10,3) DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS recipe_lines (
+  id                UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  tenant_id         UUID REFERENCES tenants(id) ON DELETE CASCADE,
+  menu_item_id      UUID REFERENCES menu_items(id) ON DELETE CASCADE,
+  inventory_item_id UUID REFERENCES inventory_items(id) ON DELETE CASCADE,
+  quantity          NUMERIC(12,4) NOT NULL DEFAULT 0,      -- per 1 portion, in the inventory item's unit
+  created_at        TIMESTAMPTZ DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS recipe_lines_menu_item_idx ON recipe_lines(menu_item_id);
+ALTER TABLE recipe_lines ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "recipe_lines_read"  ON recipe_lines;
+DROP POLICY IF EXISTS "recipe_lines_write" ON recipe_lines;
+CREATE POLICY "recipe_lines_read" ON recipe_lines FOR SELECT USING (tenant_id = get_tenant_id());
+CREATE POLICY "recipe_lines_write" ON recipe_lines FOR ALL
+  USING      (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager'))
+  WITH CHECK (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager'));
+
+-- stock movement types: add issue / return / waste / sale
+DO $$ DECLARE c RECORD; BEGIN
+  FOR c IN SELECT conname FROM pg_constraint
+           WHERE conrelid = 'inventory_log'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ILIKE '%type%'
+  LOOP EXECUTE format('ALTER TABLE inventory_log DROP CONSTRAINT %I', c.conname); END LOOP;
+END $$;
+ALTER TABLE inventory_log ADD CONSTRAINT inventory_log_type_check
+  CHECK (type IN ('in','out','adjustment','issue','return','waste','sale'));
+
+-- 4. Payments ────────────────────────────────────────
+ALTER TABLE bills   ADD COLUMN IF NOT EXISTS tip      NUMERIC(10,2) DEFAULT 0;
+ALTER TABLE bills   ADD COLUMN IF NOT EXISTS payments JSONB;                 -- [{method, amount, ref, cash_given, change}]
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS pay_qr_url TEXT;                -- LankaQR / wallet QR image shown at payment
+
+DO $$ DECLARE c RECORD; BEGIN
+  FOR c IN SELECT conname FROM pg_constraint
+           WHERE conrelid = 'bills'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ILIKE '%payment_method%'
+  LOOP EXECUTE format('ALTER TABLE bills DROP CONSTRAINT %I', c.conname); END LOOP;
+END $$;
+ALTER TABLE bills ADD CONSTRAINT bills_payment_method_check
+  CHECK (payment_method IN ('cash','card','mobile','split','qr','bank'));
+
+
+-- ################ 11_order_accept.sql ################
+-- ═══════════════════════════════════════════════════════
+-- SmartBiz — PATCH 11  (run AFTER 10; safe to re-run)
+--  Order acceptance:  tenants.order_accept_mode
+--     'auto'    → every order (waiter / QR) goes straight to Kitchen / Bar
+--     'cashier' → new orders wait on the CASHIER screen (with a reminder tone);
+--                 after Accept they go to Kitchen / Bar displays and order tickets
+--  Orders entered by the cashier / owner / manager themselves are accepted automatically.
+-- ═══════════════════════════════════════════════════════
+ALTER TABLE tenants     ADD COLUMN IF NOT EXISTS order_accept_mode TEXT DEFAULT 'auto';
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS accepted_at TIMESTAMPTZ;
+-- everything that already exists counts as accepted
+UPDATE order_items SET accepted_at = COALESCE(created_at, now()) WHERE accepted_at IS NULL;
+
+CREATE OR REPLACE FUNCTION order_items_accept_guard()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE m TEXT;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.accepted_at IS NULL THEN
+      SELECT order_accept_mode INTO m FROM tenants WHERE id = NEW.tenant_id;
+      IF COALESCE(m, 'auto') <> 'cashier' THEN NEW.accepted_at := now(); END IF;
+    END IF;
+  ELSE
+    -- a stale offline copy must never "un-accept" or "un-print" an item
+    IF OLD.accepted_at    IS NOT NULL AND NEW.accepted_at    IS NULL THEN NEW.accepted_at    := OLD.accepted_at;    END IF;
+    IF OLD.kot_printed_at IS NOT NULL AND NEW.kot_printed_at IS NULL THEN NEW.kot_printed_at := OLD.kot_printed_at; END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_order_items_accept ON order_items;
+CREATE TRIGGER trg_order_items_accept BEFORE INSERT OR UPDATE ON order_items
+  FOR EACH ROW EXECUTE FUNCTION order_items_accept_guard();
+
+-- QR menu / QR order (same as patch 09 + VAT-aware tax + accept mode for the guest screen)
+CREATE OR REPLACE FUNCTION get_qr_menu(p_token TEXT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE t restaurant_tables; ten tenants;
+BEGIN
+  SELECT * INTO t FROM restaurant_tables WHERE qr_code = p_token LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT * INTO ten FROM tenants WHERE id = t.tenant_id AND active AND NOT tenant_is_locked(t.tenant_id);
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object(
+    'table', to_jsonb(t),
+    'tenant', jsonb_build_object('id',ten.id,'name',ten.name,'currency',ten.currency,
+              'service_charge',ten.service_charge,'tax_rate',ten.tax_rate,'logo_url',ten.logo_url,
+              'vat_enabled',COALESCE(ten.vat_enabled,false),'order_accept_mode',COALESCE(ten.order_accept_mode,'auto')),
+    'categories', COALESCE((SELECT jsonb_agg(to_jsonb(c) ORDER BY c.sort_order)
+                  FROM menu_categories c WHERE c.tenant_id = t.tenant_id AND c.active), '[]'::jsonb),
+    'items', COALESCE((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.sort_order)
+                  FROM menu_items i WHERE i.tenant_id = t.tenant_id AND i.is_available), '[]'::jsonb)
+  );
+END $$;
+
+CREATE OR REPLACE FUNCTION place_qr_order(p_token TEXT, p_guest TEXT, p_items JSONB)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE t restaurant_tables; ten tenants; o_id UUID; o_no TEXT;
+        sub NUMERIC := 0; sc NUMERIC; tx NUMERIC; it JSONB; mi menu_items; q INT;
+BEGIN
+  SELECT * INTO t FROM restaurant_tables WHERE qr_code = p_token LIMIT 1;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Invalid QR'; END IF;
+  SELECT * INTO ten FROM tenants WHERE id = t.tenant_id AND active AND NOT tenant_is_locked(t.tenant_id);
+  IF NOT FOUND THEN RAISE EXCEPTION 'Inactive tenant'; END IF;
+  IF jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) = 0 THEN RAISE EXCEPTION 'Empty order'; END IF;
+
+  INSERT INTO orders (tenant_id, order_number, type, table_id, status, guest_count, notes, subtotal, service_charge, tax, total)
+  VALUES (t.tenant_id, '', 'dine_in', t.id, 'pending', 1,
+          CASE WHEN COALESCE(p_guest,'') <> '' THEN 'Guest: ' || left(p_guest,60) ELSE '' END, 0,0,0,0)
+  RETURNING id, order_number INTO o_id, o_no;
+
+  FOR it IN SELECT * FROM jsonb_array_elements(p_items) LOOP
+    q := LEAST(GREATEST(COALESCE((it->>'qty')::INT,1),1),50);
+    SELECT * INTO mi FROM menu_items
+      WHERE id = (it->>'id')::UUID AND tenant_id = t.tenant_id AND is_available;
+    IF FOUND THEN
+      INSERT INTO order_items (tenant_id, order_id, menu_item_id, name, price, quantity, notes, status)
+      VALUES (t.tenant_id, o_id, mi.id, mi.name, mi.price, q, NULLIF(left(COALESCE(it->>'note',''),200),''), 'pending');
+      sub := sub + mi.price * q;
+    END IF;
+  END LOOP;
+  IF sub = 0 THEN RAISE EXCEPTION 'No valid items'; END IF;
+
+  sc := sub * COALESCE(ten.service_charge,0) / 100;
+  tx := CASE WHEN COALESCE(ten.vat_enabled,false) AND NOT COALESCE(ten.prices_include_vat,false)
+             THEN (sub + sc) * COALESCE(ten.tax_rate,0) / 100 ELSE 0 END;
+  UPDATE orders SET subtotal = sub, service_charge = sc, tax = tx, total = sub + sc + tx, status = 'confirmed'
+   WHERE id = o_id;
+  UPDATE restaurant_tables SET status = 'occupied' WHERE id = t.id AND status = 'available';
+  RETURN jsonb_build_object('order_id', o_id, 'order_number', o_no, 'total', sub + sc + tx);
+END $$;
+
+GRANT EXECUTE ON FUNCTION get_qr_menu(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION place_qr_order(TEXT, TEXT, JSONB) TO anon, authenticated;
+
+
+-- ################ 13_security.sql ################
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS idle_logout_minutes INT DEFAULT 15;

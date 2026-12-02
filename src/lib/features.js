@@ -42,5 +42,7 @@ export function featuresMap(set) {
 
 export function moduleForPath(pathname) {
   const seg = (pathname || '').split('/')[1] || ''
-  return MODULES.find(m => m.key === seg)?.key || null
+  const alias = { 'print-station': 'kitchen' }
+  const key = alias[seg] || seg
+  return MODULES.find(m => m.key === key)?.key || null
 }

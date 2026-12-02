@@ -1,0 +1,24 @@
+/* src/pages/PrintStationPage.css — Print Station (KOT) page + ticket */
+.ps-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.ps-chip {
+  padding: 9px 16px; border-radius: 999px; cursor: pointer; font-size: 14px; font-weight: 600;
+  border: 1px solid var(--border, #243242); background: transparent; color: var(--text, #f0f4ff);
+}
+.ps-chip.on { background: var(--accent, #29b6f6); border-color: var(--accent, #29b6f6); color: var(--accent-ink, #04121f); }
+.ps-hint { font-size: 13px; line-height: 1.6; color: var(--text-2, #9fb0c6); }
+.ps-hint code { background: rgba(127,127,127,.18); padding: 1px 6px; border-radius: 6px; }
+.ps-actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0 10px; }
+.ps-status { font-size: 14px; font-weight: 600; color: var(--text-2, #9fb0c6); }
+.ps-status.run { color: #22c55e; }
+.ps-body { display: grid; gap: 16px; }
+.ps-log { font-size: 12.5px; max-height: 180px; overflow: auto; color: var(--text-2, #9fb0c6); }
+
+/* ticket (hidden on screen, shown when printing — see .print-receipt rules in BillingPage.css) */
+.kot-print { font-family: 'Courier New', monospace; color: #000; background: #fff; }
+.kot-title { text-align: center; font-weight: 700; font-size: 14px; }
+.kot-big   { text-align: center; font-weight: 800; font-size: 20px; margin: 4px 0; }
+.kot-meta  { text-align: center; font-size: 12px; }
+.kot-line  { border-top: 1px dashed #000; margin: 6px 0; }
+.kot-item  { font-size: 15px; font-weight: 700; margin: 3px 0; }
+.kot-q     { display: inline-block; min-width: 34px; }
+.kot-note  { font-size: 12px; font-weight: 400; padding-left: 34px; }

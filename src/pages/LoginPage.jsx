@@ -1,8 +1,9 @@
 // src/pages/LoginPage.jsx  (Login — EN / සිං / த)
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { supabase } from '../lib/supabase'
+import { Eye, EyeOff, LogIn, AlertCircle, Loader2 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { supabase } from '../lib/supabase'
 import LogoMark from '../components/Logo'
 import LanguageSwitcher from '../components/LanguageSwitcher'
 import { useI18n } from '../lib/i18n'
@@ -15,14 +16,20 @@ export default function LoginPage() {
   const [password, setPass]   = useState('')
   const [show, setShow]       = useState(false)
   const [loading, setLoading] = useState(false)
+  const [error, setError]     = useState('')
 
   async function handleLogin(e) {
     e.preventDefault()
-    if (!email || !password) { toast.error(t('login.needBoth')); return }
+    setError('')
+    const mail = email.trim()
+    if (!mail || !password) { setError(t('login.needBoth')); return }
+    if (!/^\S+@\S+\.\S+$/.test(mail)) { setError(t('login.emailBad')); return }
+    if (!navigator.onLine) { setError(t('login.offline')); return }
+
     setLoading(true)
     try {
-      const { data: auth, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
-      if (error) throw error
+      const { data: auth, error: err } = await supabase.auth.signInWithPassword({ email: mail, password })
+      if (err) throw err
       toast.success(t('login.welcome'))
       const { data: staffRow } = await supabase.from('staff').select('id').eq('auth_id', auth.user.id).maybeSingle()
       if (!staffRow) {
@@ -32,7 +39,8 @@ export default function LoginPage() {
       }
       navigate('/dashboard')
     } catch (err) {
-      toast.error(err.message || t('login.failed'))
+      const m = String(err?.message || '')
+      setError(/invalid login/i.test(m) ? t('login.invalid') : (m || t('login.failed')))
     } finally {
       setLoading(false)
     }
@@ -40,16 +48,16 @@ export default function LoginPage() {
 
   return (
     <div className="login-page">
-      <div className="login-grid" />
+      <div className="login-grid" aria-hidden="true" />
 
-      <div className="login-wrap">
+      <main className="login-wrap">
         <div className="login-lang"><LanguageSwitcher /></div>
 
-        <div className="login-card">
+        <section className="login-card">
           <div className="brand">
-            <LogoMark size={56} />
+            <LogoMark size={60} />
             <div>
-              <div className="brand-name">Smart<span>Biz</span></div>
+              <div className="brand-name">SmartBiz</div>
               <div className="brand-sub">{t('brand.sub')}</div>
             </div>
           </div>
@@ -57,30 +65,43 @@ export default function LoginPage() {
           <h1 className="login-title">{t('login.title')}</h1>
           <p className="login-sub">{t('login.sub')}</p>
 
-          <form onSubmit={handleLogin}>
-            <label className="lg-label">{t('login.email')}</label>
-            <input className="lg-input" type="email" placeholder={t('login.emailPh')}
-                   value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" />
+          <form onSubmit={handleLogin} noValidate>
+            <label className="lg-label" htmlFor="lg-email">{t('login.email')}</label>
+            <input id="lg-email" className="lg-input" type="email" inputMode="email"
+                   placeholder={t('login.emailPh')} value={email}
+                   onChange={e => setEmail(e.target.value)} autoComplete="email"
+                   autoCapitalize="none" spellCheck={false} />
 
-            <label className="lg-label">{t('login.password')}</label>
+            <label className="lg-label" htmlFor="lg-pass">{t('login.password')}</label>
             <div className="lg-pass">
-              <input className="lg-input" type={show ? 'text' : 'password'} placeholder={t('login.passwordPh')}
-                     value={password} onChange={e => setPass(e.target.value)} autoComplete="current-password" />
+              <input id="lg-pass" className="lg-input" type={show ? 'text' : 'password'}
+                     placeholder={t('login.passwordPh')} value={password}
+                     onChange={e => setPass(e.target.value)} autoComplete="current-password" />
               <button type="button" className="lg-eye" onClick={() => setShow(s => !s)}
-                      aria-label={show ? t('hide') : t('show')}>{show ? '🙈' : '👁'}</button>
+                      aria-label={show ? t('hide') : t('show')}>
+                {show ? <Eye size={22} /> : <EyeOff size={22} />}
+              </button>
             </div>
 
+            {error && (
+              <div className="lg-error" role="alert">
+                <AlertCircle size={18} /> <span>{error}</span>
+              </div>
+            )}
+
             <button className="login-btn" type="submit" disabled={loading}>
-              {loading ? t('login.loading') : <>⇥ {t('login.btn')}</>}
+              {loading
+                ? <><Loader2 size={20} className="spin" /> {t('login.loading')}</>
+                : <><LogIn size={20} /> {t('login.btn')}</>}
             </button>
           </form>
-        </div>
+        </section>
 
-        <div className="login-footer">
+        <footer className="login-footer">
           {t('login.contact')} info.smartbizsoftwares@gmail.com
           <br />{t('login.powered')}
-        </div>
-      </div>
+        </footer>
+      </main>
     </div>
   )
 }
