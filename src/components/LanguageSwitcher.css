@@ -1,0 +1,14 @@
+/* src/components/LanguageSwitcher.css */
+.lang-sw { display: inline-flex; align-items: center; gap: 8px; color: rgba(255,255,255,.75); }
+.lang-sw button {
+  min-width: 46px; height: 40px; padding: 0 12px; border-radius: 12px; cursor: pointer;
+  border: 1px solid rgba(255,255,255,.35); background: transparent; color: #fff;
+  font-size: 14px; font-weight: 600; transition: all .15s;
+  font-family: 'Noto Sans Sinhala','Noto Sans Tamil','DM Sans',sans-serif;
+}
+.lang-sw button:hover { background: rgba(255,255,255,.12); }
+.lang-sw button.on { background: #fff; color: #0f172a; border-color: #fff; }
+/* light-background variant (for top bars): <LanguageSwitcher className="light" /> */
+.lang-sw.light { color: var(--t2, #64748b); }
+.lang-sw.light button { border-color: var(--border2, #cbd5e1); color: var(--text, #0f172a); }
+.lang-sw.light button.on { background: var(--accent, #29b6f6); border-color: var(--accent, #29b6f6); color: #000; }
