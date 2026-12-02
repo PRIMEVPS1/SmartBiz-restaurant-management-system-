@@ -1,0 +1,107 @@
+// src/lib/i18n.js — EN / සිංහල / தமிழ් translations (no extra npm packages)
+import { useSyncExternalStore } from 'react'
+
+export const LANGS = [
+  { code: 'en', short: 'EN',  name: 'English' },
+  { code: 'si', short: 'සිං', name: 'සිංහල' },
+  { code: 'ta', short: 'த',   name: 'தமிழ்' },
+]
+
+const DICT = {
+  en: {
+    'login.title': 'Sign in',
+    'login.sub': 'Enter your email and password below to log into your workspace.',
+    'login.email': 'Email address',
+    'login.emailPh': 'Email address',
+    'login.password': 'Password',
+    'login.passwordPh': 'Password',
+    'login.btn': 'Sign in',
+    'login.loading': 'Signing in...',
+    'login.needBoth': 'Please enter email and password',
+    'login.welcome': 'Welcome to SmartBiz!',
+    'login.failed': 'Login failed',
+    'login.contact': 'Need an account? Contact',
+    'login.powered': 'Powered by SmartBiz · Multi-tenant Cloud Platform',
+    'brand.sub': 'RESTAURANT',
+    'show': 'Show password', 'hide': 'Hide password',
+    // navigation (used when AppShell is translated)
+    'nav.dashboard': 'Dashboard', 'nav.tables': 'Tables', 'nav.orders': 'Orders',
+    'nav.kitchen': 'Kitchen', 'nav.pos': 'POS / Billing', 'nav.menu': 'Menu',
+    'nav.modifiers': 'Modifiers', 'nav.rooms': 'Rooms', 'nav.reservations': 'Reservations',
+    'nav.inventory': 'Inventory', 'nav.staff': 'Staff', 'nav.customers': 'Customers',
+    'nav.reports': 'Reports', 'nav.settings': 'Settings', 'nav.voids': 'Voids',
+    'nav.cashDrawer': 'Cash Drawer', 'nav.logout': 'Logout',
+  },
+  si: {
+    'login.title': 'ඇතුල් වන්න',
+    'login.sub': 'ඔබගේ වැඩ පරිසරයට ඇතුල් වීමට ඊමේල් ලිපිනය සහ මුරපදය ඇතුළත් කරන්න.',
+    'login.email': 'ඊමේල් ලිපිනය',
+    'login.emailPh': 'ඊමේල් ලිපිනය',
+    'login.password': 'මුරපදය',
+    'login.passwordPh': 'මුරපදය',
+    'login.btn': 'ඇතුල් වන්න',
+    'login.loading': 'ඇතුල් වෙමින්...',
+    'login.needBoth': 'කරුණාකර ඊමේල් සහ මුරපදය ඇතුළත් කරන්න',
+    'login.welcome': 'SmartBiz වෙත සාදරයෙන් පිළිගනිමු!',
+    'login.failed': 'ඇතුල් වීම අසාර්ථකයි',
+    'login.contact': 'ගිණුමක් අවශ්‍යද? අමතන්න',
+    'login.powered': 'SmartBiz මගින් බල ගන්වන ලදී · බහු-ගිණුම් ක්ලවුඩ් වේදිකාව',
+    'brand.sub': 'අවන්හල',
+    'show': 'මුරපදය පෙන්වන්න', 'hide': 'මුරපදය සඟවන්න',
+    'nav.dashboard': 'උපකරණ පුවරුව', 'nav.tables': 'මේස', 'nav.orders': 'ඇණවුම්',
+    'nav.kitchen': 'මුළුතැන්ගෙය', 'nav.pos': 'බිල්පත් (POS)', 'nav.menu': 'මෙනුව',
+    'nav.modifiers': 'විකල්ප', 'nav.rooms': 'කාමර', 'nav.reservations': 'වෙන්කිරීම්',
+    'nav.inventory': 'තොග', 'nav.staff': 'කාර්ය මණ්ඩලය', 'nav.customers': 'ගනුදෙනුකරුවන්',
+    'nav.reports': 'වාර්තා', 'nav.settings': 'සැකසුම්', 'nav.voids': 'අවලංගු කළ',
+    'nav.cashDrawer': 'මුදල් ලාච්චුව', 'nav.logout': 'පිටවන්න',
+  },
+  ta: {
+    'login.title': 'உள்நுழை',
+    'login.sub': 'உங்கள் பணியிடத்தில் உள்நுழைய மின்னஞ்சல் மற்றும் கடவுச்சொல்லை உள்ளிடவும்.',
+    'login.email': 'மின்னஞ்சல் முகவரி',
+    'login.emailPh': 'மின்னஞ்சல் முகவரி',
+    'login.password': 'கடவுச்சொல்',
+    'login.passwordPh': 'கடவுச்சொல்',
+    'login.btn': 'உள்நுழை',
+    'login.loading': 'உள்நுழைகிறது...',
+    'login.needBoth': 'மின்னஞ்சல் மற்றும் கடவுச்சொல்லை உள்ளிடவும்',
+    'login.welcome': 'SmartBiz-க்கு வரவேற்கிறோம்!',
+    'login.failed': 'உள்நுழைவு தோல்வியடைந்தது',
+    'login.contact': 'கணக்கு வேண்டுமா? தொடர்புகொள்ளவும்',
+    'login.powered': 'SmartBiz வழங்கும் · பல-வாடிக்கையாளர் கிளவுட் தளம்',
+    'brand.sub': 'உணவகம்',
+    'show': 'கடவுச்சொல்லைக் காட்டு', 'hide': 'கடவுச்சொல்லை மறை',
+    'nav.dashboard': 'டாஷ்போர்டு', 'nav.tables': 'மேசைகள்', 'nav.orders': 'ஆர்டர்கள்',
+    'nav.kitchen': 'சமையலறை', 'nav.pos': 'பில்லிங் (POS)', 'nav.menu': 'மெனு',
+    'nav.modifiers': 'விருப்பங்கள்', 'nav.rooms': 'அறைகள்', 'nav.reservations': 'முன்பதிவுகள்',
+    'nav.inventory': 'இருப்பு', 'nav.staff': 'ஊழியர்கள்', 'nav.customers': 'வாடிக்கையாளர்கள்',
+    'nav.reports': 'அறிக்கைகள்', 'nav.settings': 'அமைப்புகள்', 'nav.voids': 'ரத்து செய்தவை',
+    'nav.cashDrawer': 'பண இழுப்பறை', 'nav.logout': 'வெளியேறு',
+  },
+}
+
+const KEY = 'smartbiz-lang'
+let current = 'en'
+try { const s = localStorage.getItem(KEY); if (DICT[s]) current = s } catch {}
+const listeners = new Set()
+const apply = () => { try { document.documentElement.lang = current } catch {} }
+apply()
+
+export function setLang(code) {
+  if (!DICT[code]) return
+  current = code
+  try { localStorage.setItem(KEY, code) } catch {}
+  apply()
+  listeners.forEach(fn => fn())
+}
+export const getLang = () => current
+
+// Use inside any component:  const { t, lang, setLang } = useI18n()
+export function useI18n() {
+  const lang = useSyncExternalStore(
+    cb => { listeners.add(cb); return () => listeners.delete(cb) },
+    () => current
+  )
+  const t = (key) => DICT[lang]?.[key] ?? DICT.en[key] ?? key
+  return { t, lang, setLang }
+}
