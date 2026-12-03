@@ -109,8 +109,10 @@ export async function addToSyncQueue(tableName, operation, recordId, payload) {
 }
 
 export async function getPendingSyncItems() {
+  // IndexedDB cannot use true/false as an index key → read everything and filter (oldest first)
   const db = await getDB()
-  return db.getAllFromIndex('sync_queue', 'synced', false)
+  const all = await db.getAll('sync_queue')
+  return all.filter(i => !i.synced).sort((x, y) => String(x.created_at).localeCompare(String(y.created_at)))
 }
 
 export async function markSynced(syncId) {
