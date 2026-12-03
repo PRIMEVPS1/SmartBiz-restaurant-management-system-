@@ -1,5 +1,3 @@
-                {form.vat_enabled && <div className="set-preview-row"><span>VAT ({form.tax_rate}%){form.prices_include_vat ? ' incl.' : ''}</span><span>Rs. {(form.prices_include_vat ? (1000*(1+form.service_charge/100))*form.tax_rate/(100+Number(form.tax_rate)) : 1000*(1+form.service_charge/100)*form.tax_rate/100).toFixed(2)}</span></div>}
-                <div className="set-preview-row total"><span>Total</span><span>Rs. {(1000*(1+form.service_charge/100) * (form.vat_enabled && !form.prices_include_vat ? 1+form.tax_rate/100 : 1)).toFixed(2)}</span></div>
 // src/pages/SettingsPage.jsx
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
@@ -261,8 +259,8 @@ export default function SettingsPage() {
                 <div className="set-preview-title">Bill Preview (Rs. 1,000 order)</div>
                 <div className="set-preview-row"><span>Subtotal</span><span>Rs. 1,000.00</span></div>
                 <div className="set-preview-row"><span>Service Charge ({form.service_charge}%)</span><span>Rs. {(1000*form.service_charge/100).toFixed(2)}</span></div>
-                <div className="set-preview-row"><span>Tax ({form.tax_rate}%)</span><span>Rs. {(1000*form.tax_rate/100).toFixed(2)}</span></div>
-                <div className="set-preview-row total"><span>Total</span><span>Rs. {(1000 + 1000*form.service_charge/100 + 1000*form.tax_rate/100).toFixed(2)}</span></div>
+                {form.vat_enabled && <div className="set-preview-row"><span>VAT ({form.tax_rate}%){form.prices_include_vat ? ' incl.' : ''}</span><span>Rs. {(form.prices_include_vat ? (1000*(1+form.service_charge/100))*form.tax_rate/(100+Number(form.tax_rate)) : 1000*(1+form.service_charge/100)*form.tax_rate/100).toFixed(2)}</span></div>}
+                <div className="set-preview-row total"><span>Total</span><span>Rs. {(1000*(1+form.service_charge/100) * (form.vat_enabled && !form.prices_include_vat ? 1+form.tax_rate/100 : 1)).toFixed(2)}</span></div>
               </div>
               {isOwner && <button className="btn btn-primary" onClick={save} disabled={saving} style={{marginTop:8}}>{saving?'Saving...':'Save Changes'}</button>}
             </div>
