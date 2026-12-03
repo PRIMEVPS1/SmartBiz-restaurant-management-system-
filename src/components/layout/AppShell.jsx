@@ -5,36 +5,46 @@ import LogoMark from '../Logo'
 import { useStore } from '../../store/useStore'
 import { supabase } from '../../lib/supabase'
 import toast from 'react-hot-toast'
+import {
+  LayoutDashboard, Armchair, ClipboardList, ChefHat, Printer, Receipt, BedDouble, CalendarDays,
+  UtensilsCrossed, SlidersHorizontal, Boxes, Users, Gift, Landmark, Undo2, BarChart3, Settings,
+  Crown, LogOut, Sun, Moon, WifiOff, ChevronRight, X,
+} from 'lucide-react'
+import LanguageSwitcher from '../LanguageSwitcher'
+import { useI18n } from '../../lib/i18n'
+import { useTheme } from '../../lib/theme'
 import { enabledModules, moduleForPath } from '../../lib/features'
 import { canAccess } from '../../lib/permissions'
 import IncomingOrders from '../IncomingOrders'
+import ReadyOrders from '../ReadyOrders'
 import IdleGuard from '../IdleGuard'
 import './AppShell.css'
 import './AppShellExtra.css'
+import './AppShellV2.css'
 
 const NAV = [
-  { section: 'Main' },
-  { path: '/dashboard',    icon: '📊', label: 'Dashboard' },
-  { path: '/tables',       icon: '🍽️', label: 'Tables & QR' },
-  { path: '/orders',       icon: '📋', label: 'Orders' },
-  { path: '/kitchen',      icon: '👨‍🍳', label: 'Kitchen Display' },
-  { path: '/print-station', icon: '🖨️', label: 'Print Station', module: 'kitchen' },
-  { path: '/pos',          icon: '💵', label: 'Billing & POS' },
-  { section: 'Hotel' },
-  { path: '/rooms',        icon: '🛏️', label: 'Rooms' },
-  { path: '/reservations', icon: '📅', label: 'Reservations' },
-  { section: 'Management' },
-  { path: '/menu',         icon: '🍜', label: 'Menu Management' },
-  { path: '/modifiers',    icon: '⚙️', label: 'Modifiers' },
-  { path: '/inventory',    icon: '📦', label: 'Inventory' },
-  { path: '/staff',        icon: '👥', label: 'Staff & HR' },
-  { path: '/customers',    icon: '🎁', label: 'Loyalty & CRM' },
-  { section: 'Finance' },
-  { path: '/cash-drawer',  icon: '🏦', label: 'Cash Drawer' },
-  { path: '/voids',        icon: '↩️', label: 'Void & Refunds' },
-  { path: '/reports',      icon: '📈', label: 'Reports' },
-  { section: 'System' },
-  { path: '/settings',     icon: '🔧', label: 'Settings' },
+  { section: 'Main', sk: 'nav.sec.main' },
+  { path: '/dashboard',     Icon: LayoutDashboard, label: 'Dashboard',        tk: 'nav.dashboard' },
+  { path: '/tables',        Icon: Armchair,        label: 'Tables & QR',      tk: 'nav.tables' },
+  { path: '/orders',        Icon: ClipboardList,   label: 'Orders',           tk: 'nav.orders' },
+  { path: '/kitchen',       Icon: ChefHat,         label: 'Kitchen Display',  tk: 'nav.kitchen' },
+  { path: '/print-station', Icon: Printer,         label: 'Print Station',    tk: 'nav.printStation', module: 'kitchen' },
+  { path: '/pos',           Icon: Receipt,         label: 'Billing & POS',    tk: 'nav.pos' },
+  { section: 'Hotel', sk: 'nav.sec.hotel' },
+  { path: '/rooms',         Icon: BedDouble,       label: 'Rooms',            tk: 'nav.rooms' },
+  { path: '/reservations',  Icon: CalendarDays,    label: 'Reservations',     tk: 'nav.reservations' },
+  { section: 'Management', sk: 'nav.sec.management' },
+  { path: '/menu',          Icon: UtensilsCrossed, label: 'Menu Management',  tk: 'nav.menu' },
+  { path: '/modifiers',     Icon: SlidersHorizontal, label: 'Modifiers',      tk: 'nav.modifiers' },
+  { path: '/inventory',     Icon: Boxes,           label: 'Inventory',        tk: 'nav.inventory' },
+  { path: '/staff',         Icon: Users,           label: 'Staff & HR',       tk: 'nav.staff' },
+  { path: '/customers',     Icon: Gift,            label: 'Loyalty & CRM',    tk: 'nav.customers' },
+  { section: 'Finance', sk: 'nav.sec.finance' },
+  { path: '/cash-drawer',   Icon: Landmark,        label: 'Cash Drawer',      tk: 'nav.cashDrawer' },
+  { path: '/voids',         Icon: Undo2,           label: 'Void & Refunds',   tk: 'nav.voids' },
+  { path: '/reports',       Icon: BarChart3,       label: 'Reports',          tk: 'nav.reports' },
+  { section: 'System', sk: 'nav.sec.system' },
+  { path: '/settings',      Icon: Settings,        label: 'Settings',         tk: 'nav.settings' },
 ]
 
 export default function AppShell() {
@@ -43,6 +53,8 @@ export default function AppShell() {
   const display   = new URLSearchParams(location.search).get('display') === '1'   // Kitchen / Bar screen window (no sidebar)
   const { staff, tenant, isOnline, pendingSyncCount, sidebarOpen, setSidebarOpen } = useStore()
   const sub = useStore(s => s.sub)
+  const { t } = useI18n()
+  const { theme, toggleTheme } = useTheme()
 
   const [isAdmin, setIsAdmin] = useState(false)
   const enabled = enabledModules(tenant)
@@ -94,19 +106,19 @@ export default function AppShell() {
       <aside className="sidebar">
         <div className="sb-head">
           <div className="sb-brand">
-            <LogoMark size={36} />
+            <LogoMark size={38} />
             <div>
               <div className="sb-name">Smart<span>Biz</span></div>
-              <div className="sb-tag">Restaurant Management</div>
+              <div className="sb-tag">{t('brand.sub')}</div>
             </div>
           </div>
-          <button className="sb-toggle" onClick={() => setSidebarOpen(!sidebarOpen)}>☰</button>
+          <button className="sb-toggle" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="Close menu"><X size={20} /></button>
         </div>
 
         <div className="sb-tenant">
           {tenant?.logo_url
-            ? <img src={tenant.logo_url} alt="" className="sb-t-av" style={{ objectFit: 'contain', background: '#fff' }} />
-            : <div className="sb-t-av">🏩</div>}
+            ? <img src={tenant.logo_url} alt="" className="sb-t-av sb-t-logo" />
+            : <div className="sb-t-av">{(tenant?.name || 'S').slice(0, 1).toUpperCase()}</div>}
           <div className="sb-t-info">
             <div className="sb-t-name">{tenant?.name || 'SmartBiz'}</div>
             <div className="sb-t-plan">{tenant?.plan || 'free'}</div>
@@ -115,38 +127,47 @@ export default function AppShell() {
 
         {!isOnline && (
           <div className="offline-banner">
-            🔴 Offline Mode
-            {pendingSyncCount > 0 && <span className="sync-count">{pendingSyncCount} pending</span>}
+            <span className="ob-l"><WifiOff size={15} /> {t('shell.offline')}</span>
+            {pendingSyncCount > 0 && <span className="sync-count">{pendingSyncCount} {t('shell.pending')}</span>}
           </div>
         )}
 
         <nav className="sb-nav">
           {visibleNav.map((item, i) => {
-            if (item.section) return <div key={i} className="sb-section">{item.section}</div>
+            if (item.section) return <div key={i} className="sb-section">{t(item.sk)}</div>
             const active = location.pathname === item.path ||
               (item.path !== '/dashboard' && location.pathname.startsWith(item.path))
+            const Icon = item.Icon
             return (
               <div key={item.path} className={`nav-item ${active ? 'active' : ''}`} onClick={() => go(item.path)}>
-                <span className="nav-icon">{item.icon}</span>
-                <span className="nav-label">{item.label}</span>
+                <Icon className="nav-icon" size={19} strokeWidth={active ? 2.2 : 1.8} />
+                <span className="nav-label">{t(item.tk)}</span>
+                {active && <ChevronRight className="nav-chev" size={15} />}
               </div>
             )
           })}
           {isAdmin && (
-            <div className={`nav-item ${location.pathname === '/admin' ? 'active' : ''}`} onClick={() => go('/admin')}>
-              <span className="nav-icon">👑</span><span className="nav-label">Super Admin</span>
+            <div className={`nav-item nav-admin ${location.pathname === '/admin' ? 'active' : ''}`} onClick={() => go('/admin')}>
+              <Crown className="nav-icon" size={19} strokeWidth={1.8} /><span className="nav-label">{t('nav.admin')}</span>
             </div>
           )}
         </nav>
 
         <div className="sb-foot">
+          <div className="sb-tools">
+            <LanguageSwitcher className="compact" />
+            <button className="theme-btn" onClick={toggleTheme} title={t('shell.theme')}
+                    aria-label={theme === 'dark' ? t('shell.light') : t('shell.dark')}>
+              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+          </div>
           <div className="sb-user">
-            <div className="sb-avatar" style={{ background: staff?.avatar_color || '#29b6f6' }}>{initials}</div>
+            <div className="sb-avatar" style={{ background: staff?.avatar_color || 'var(--accent)' }}>{initials}</div>
             <div className="sb-uinfo">
               <div className="sb-uname">{staff?.name || 'Admin'}</div>
-              <div className="sb-urole">{staff?.role || 'owner'} · {tenant?.name || ''}</div>
+              <div className="sb-urole">{staff?.role || 'owner'}</div>
             </div>
-            <button className="sb-logout" onClick={handleLogout} title="Logout">↩ Logout</button>
+            <button className="sb-logout" onClick={handleLogout} title={t('nav.logout')} aria-label={t('nav.logout')}><LogOut size={17} /></button>
           </div>
         </div>
       </aside>
@@ -166,15 +187,16 @@ export default function AppShell() {
         {allowed ? <Outlet /> : (
           <div className="locked-box">
             <div style={{ fontSize: 40 }}>🔒</div>
-            <h3>Not available on your plan</h3>
-            <p>This feature is turned off for your restaurant. Contact SmartBiz to enable it.</p>
+            <h3>{t('shell.locked')}</h3>
+            <p>{t('shell.lockedSub')}</p>
           </div>
         )}
       </main>
 
       <IdleGuard />
       {!display && <IncomingOrders />}
-      {!sidebarOpen && <button className="sb-edge" onClick={() => setSidebarOpen(true)} aria-label="Open menu">›</button>}
+      {!display && <ReadyOrders />}
+      {!sidebarOpen && <button className="sb-edge" onClick={() => setSidebarOpen(true)} aria-label={t('shell.menu')}><ChevronRight size={18} /></button>}
       {sidebarOpen && <div className="sidebar-overlay" onClick={() => setSidebarOpen(false)} />}
     </div>
   )

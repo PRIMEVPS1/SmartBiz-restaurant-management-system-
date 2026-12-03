@@ -1,19 +1,16 @@
-/* src/styles/tokens.css — SmartBiz design system (colors, type, radius, spacing)
-   Every new / redesigned page uses these variables. Dark is the default app theme;
-   add data-theme="light" on <html> to switch. */
+/* src/styles/tokens.css — SmartBiz design system
+   Dark is the default. The app's existing colour variables (--bg, --s1, --s2, --text, --t2, --accent …) are defined in
+   AppShell.css; this file adds the shared design tokens + the LIGHT theme override for those same variables,
+   so every page switches theme automatically. */
 :root {
   --font-ui: 'Plus Jakarta Sans', 'Noto Sans Sinhala', 'Noto Sans Tamil', system-ui, sans-serif;
 
+  --brand-400: #29b6f6;
   --brand-500: #1d9bd8;
   --brand-600: #1480b8;
-  --brand-400: #29b6f6;
   --navy-900: #0b1c3a;
   --navy-800: #123a63;
   --navy-700: #1b5b8c;
-
-  --success: #16a34a;
-  --warning: #f59e0b;
-  --danger:  #dc2626;
 
   --radius-sm: 10px;
   --radius-md: 14px;
@@ -24,29 +21,37 @@
   --space-5: 24px; --space-6: 32px;
 
   --fs-xs: 12px; --fs-sm: 14px; --fs-md: 16px; --fs-lg: 20px; --fs-xl: 26px; --fs-2xl: 32px;
+  --shadow-1: 0 1px 2px rgba(0,0,0,.25);
+  --shadow-2: 0 10px 30px rgba(0,0,0,.35);
+}
 
-  /* dark theme (default) */
-  --bg: #0a0f16;
-  --surface: #111a26;
-  --surface-2: #17222f;
-  --border: #243242;
-  --text: #f0f4ff;
-  --text-2: #9fb0c6;
-  --accent: var(--brand-400);
-  --accent-ink: #04121f;
-  --shadow: 0 10px 30px rgba(0,0,0,.35);
-}
+/* LIGHT theme — same variable names the pages already use */
 :root[data-theme="light"] {
-  --bg: #f4f7fb;
-  --surface: #ffffff;
-  --surface-2: #f1f5f9;
-  --border: #e2e8f0;
+  color-scheme: light;
+  --bg: #f3f6fb;
+  --s1: #ffffff;
+  --s2: #f1f5f9;
+  --s3: #e5ebf3;
+  --border:  rgba(15,23,42,0.09);
+  --border2: rgba(15,23,42,0.18);
+  --accent:   #0b86c4;
+  --accent-d: #0a6fa6;
+  --accent-s: rgba(11,134,196,0.10);
+  --green:   #059669; --green-s:  rgba(5,150,105,0.10);
+  --red:     #dc2626; --red-s:    rgba(220,38,38,0.09);
+  --blue:    #2563eb; --blue-s:   rgba(37,99,235,0.09);
+  --purple:  #7c3aed; --purple-s: rgba(124,58,237,0.09);
+  --orange:  #ea580c; --orange-s: rgba(234,88,12,0.10);
   --text: #0f172a;
-  --text-2: #475569;
-  --accent: var(--brand-500);
-  --accent-ink: #ffffff;
-  --shadow: 0 10px 30px rgba(15,23,42,.10);
+  --t2:   #475569;
+  --t3:   #94a3b8;
+  --shadow-1: 0 1px 2px rgba(15,23,42,.08);
+  --shadow-2: 0 10px 30px rgba(15,23,42,.12);
 }
+:root[data-theme="light"] .btn-primary,
+:root[data-theme="light"] .btn-primary:hover { color: #fff; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

@@ -34,6 +34,10 @@ const DICT = {
     'nav.inventory': 'Inventory', 'nav.staff': 'Staff', 'nav.customers': 'Customers',
     'nav.reports': 'Reports', 'nav.settings': 'Settings', 'nav.voids': 'Voids',
     'nav.cashDrawer': 'Cash Drawer', 'nav.logout': 'Logout',
+    'nav.printStation': 'Print Station', 'nav.admin': 'Super Admin', 'nav.hotel': 'Hotel',
+    'nav.sec.main': 'Main', 'nav.sec.hotel': 'Hotel', 'nav.sec.management': 'Management', 'nav.sec.finance': 'Finance', 'nav.sec.system': 'System',
+    'shell.offline': 'Offline mode', 'shell.pending': 'pending', 'shell.theme': 'Theme', 'shell.light': 'Light', 'shell.dark': 'Dark',
+    'shell.menu': 'Menu', 'shell.locked': 'Not available on your plan', 'shell.lockedSub': 'This feature is turned off for your restaurant. Contact SmartBiz to enable it.',
   },
   si: {
     'login.title': 'ඇතුල් වන්න',
@@ -60,6 +64,10 @@ const DICT = {
     'nav.inventory': 'තොග', 'nav.staff': 'කාර්ය මණ්ඩලය', 'nav.customers': 'ගනුදෙනුකරුවන්',
     'nav.reports': 'වාර්තා', 'nav.settings': 'සැකසුම්', 'nav.voids': 'අවලංගු කළ',
     'nav.cashDrawer': 'මුදල් ලාච්චුව', 'nav.logout': 'පිටවන්න',
+    'nav.printStation': 'මුද්‍රණ ස්ථානය', 'nav.admin': 'ප්‍රධාන පරිපාලක', 'nav.hotel': 'හෝටලය',
+    'nav.sec.main': 'ප්‍රධාන', 'nav.sec.hotel': 'හෝටලය', 'nav.sec.management': 'කළමනාකරණය', 'nav.sec.finance': 'මූල්‍ය', 'nav.sec.system': 'පද්ධතිය',
+    'shell.offline': 'නොබැඳි ආකාරය', 'shell.pending': 'පොරොත්තුවෙන්', 'shell.theme': 'තේමාව', 'shell.light': 'ආලෝක', 'shell.dark': 'අඳුරු',
+    'shell.menu': 'මෙනුව', 'shell.locked': 'ඔබේ සැලැස්මට නොමැත', 'shell.lockedSub': 'මෙම විශේෂාංගය ඔබේ අවන්හලට ක්‍රියාත්මක කර නැත. සක්‍රීය කිරීමට SmartBiz අමතන්න.',
   },
   ta: {
     'login.title': 'உள்நுழை',
@@ -86,6 +94,10 @@ const DICT = {
     'nav.inventory': 'இருப்பு', 'nav.staff': 'ஊழியர்கள்', 'nav.customers': 'வாடிக்கையாளர்கள்',
     'nav.reports': 'அறிக்கைகள்', 'nav.settings': 'அமைப்புகள்', 'nav.voids': 'ரத்து செய்தவை',
     'nav.cashDrawer': 'பண இழுப்பறை', 'nav.logout': 'வெளியேறு',
+    'nav.printStation': 'அச்சு நிலையம்', 'nav.admin': 'சூப்பர் அட்மின்', 'nav.hotel': 'ஹோட்டல்',
+    'nav.sec.main': 'முதன்மை', 'nav.sec.hotel': 'ஹோட்டல்', 'nav.sec.management': 'நிர்வாகம்', 'nav.sec.finance': 'நிதி', 'nav.sec.system': 'அமைப்பு',
+    'shell.offline': 'ஆஃப்லைன் முறை', 'shell.pending': 'நிலுவையில்', 'shell.theme': 'தீம்', 'shell.light': 'ஒளி', 'shell.dark': 'இருள்',
+    'shell.menu': 'மெனு', 'shell.locked': 'உங்கள் திட்டத்தில் இல்லை', 'shell.lockedSub': 'இந்த அம்சம் உங்கள் உணவகத்திற்கு முடக்கப்பட்டுள்ளது. இயக்க SmartBiz ஐத் தொடர்பு கொள்ளவும்.',
   },
 }
 
