@@ -10,19 +10,23 @@ import { calcTotals, vatOn } from '../lib/pricing'
 import { consumeByRecipe } from '../lib/inventoryEngine'
 import { agentAlive, agentPrint } from '../lib/printAgent'
 import toast from 'react-hot-toast'
+import { ArrowLeft, Search, ShoppingCart, ChefHat, Banknote, CreditCard, Smartphone, Landmark, Printer, Scissors, Scale, CheckCircle2, Minus, Plus, ChevronUp, Clock } from 'lucide-react'
+import { useI18n } from '../lib/i18n'
 import './BillingPage.css'
 
 const PAY_METHODS = [
-  { k:'cash',   icon:'💵', label:'Cash'   },
-  { k:'card',   icon:'💳', label:'Card'   },
-  { k:'mobile', icon:'📱', label:'QR / Mobile' },
-  { k:'bank',   icon:'🏦', label:'Bank'   },
+  { k:'cash',   Icon: Banknote,   tk:'pos.cash'   },
+  { k:'card',   Icon: CreditCard, tk:'pos.card'   },
+  { k:'mobile', Icon: Smartphone, tk:'pos.mobile' },
+  { k:'bank',   Icon: Landmark,   tk:'pos.bank'   },
 ]
 
 export default function BillingPage() {
   const { orderId } = useParams()
   const navigate    = useNavigate()
   const { tenant, staff } = useStore()
+  const { t } = useI18n()
+  const [panelOpen, setPanelOpen] = useState(false)   // phone: order/bill bottom sheet
 
   const [order,      setOrder]     = useState(null)
   const [items,      setItems]     = useState([])
@@ -368,17 +372,23 @@ export default function BillingPage() {
 
   if (loading) return <div className="empty-state" style={{ padding:'80px' }}>Loading POS...</div>
 
+  const itemCount = items.filter(i => i.status !== 'cancelled').reduce((s, i) => s + Number(i.quantity || 0), 0) + cart.reduce((s, c) => s + c.quantity, 0)
+  const due = Math.ceil(total + tipN)
+  const quickCash = [...new Set([due, Math.ceil(due / 100) * 100, Math.ceil(due / 500) * 500, Math.ceil(due / 1000) * 1000, Math.ceil(due / 5000) * 5000])]
+    .filter(v => v >= due && v > 0).slice(0, 4)
+
   return (
     <div className="pos-wrap">
       {/* ── LEFT: Menu Panel ── */}
       <div className="pos-menu">
         <div className="topbar">
-          <div className="topbar-title">POS <small>{order?.order_number || 'New Order'}</small></div>
-          <button className="btn" onClick={() => navigate('/tables')}>← Tables</button>
+          <div className="topbar-title">POS <small>{order?.order_number || t('pos.newOrder')}</small></div>
+          <button className="btn pos-back" onClick={() => navigate('/tables')}><ArrowLeft size={16} /> {t('pos.back')}</button>
         </div>
 
         <div className="menu-search-wrap">
-          <input className="input menu-search" placeholder="🔍 Search menu..." value={search} onChange={e => setSearch(e.target.value)} />
+          <Search size={18} className="menu-search-ico" />
+          <input className="input menu-search" placeholder={t('pos.search')} value={search} onChange={e => setSearch(e.target.value)} />
         </div>
 
         <div className="menu-cats">
@@ -390,7 +400,7 @@ export default function BillingPage() {
         </div>
 
         <div className="pos-scroll" ref={scrollRef} onScroll={onMenuScroll}>
-          {sections.length === 0 && <div style={{ padding:'40px', textAlign:'center', color:'var(--t2)' }}>No items found</div>}
+          {sections.length === 0 && <div style={{ padding:'40px', textAlign:'center', color:'var(--t2)' }}>{t('pos.noItems')}</div>}
           {sections.map(sec => (
             <section key={sec.cat.id} ref={el => { secRefs.current[sec.cat.id] = el }} className="pos-sec">
               <div className="pos-sec-title">{sec.cat.icon} {sec.cat.name} <small>{sec.items.length}</small></div>
@@ -422,11 +432,15 @@ export default function BillingPage() {
       </div>
 
       {/* ── RIGHT: Order + Bill ── */}
-      <div className="pos-right">
+      <div className={`pos-right ${panelOpen ? 'open' : ''}`}>
+        <button className="pos-sheet-bar" onClick={() => setPanelOpen(o => !o)}>
+          <span className="psb-left"><ShoppingCart size={19} /> {t('pos.viewOrder')} <b>{itemCount}</b> {t('pos.items')}</span>
+          <span className="psb-total">Rs. {Math.round(total + tipN).toLocaleString()} <ChevronUp size={18} className="psb-chev" /></span>
+        </button>
         <div className="pos-order">
           <div className="card-head" style={{ borderBottom:'1px solid var(--border)' }}>
             <div className="card-title">
-              {order?.restaurant_tables?.number ? `🍽️ Table ${order.restaurant_tables.number}` : '🛒 Order'}
+              {order?.restaurant_tables?.number ? `${t('pos.table')} ${order.restaurant_tables.number}` : t('pos.order')}
               {order && <span className="pill pill-pending" style={{ marginLeft:'8px', fontSize:'10px' }}>{order.status}</span>}
             </div>
           </div>
@@ -436,31 +450,31 @@ export default function BillingPage() {
               <div key={item.id} className="oi-row">
                 <div className="oi-qty">{item.quantity}×</div>
                 <div className="oi-name">{item.name}{item.notes && <div className="oi-note">{item.notes}</div>}
-                  {item.accepted_at === null && item.status !== 'cancelled' && <div className="oi-note" style={{ color: '#ffb74d' }}>⏳ waiting for cashier</div>}</div>
+                  {item.accepted_at === null && item.status !== 'cancelled' && <div className="oi-note oi-wait"><Clock size={11} /> {t('pos.waiting')}</div>}</div>
                 <div className="oi-price">Rs. {(item.price * item.quantity).toLocaleString()}</div>
               </div>
             ))}
             {items.length === 0 && (
-              <div style={{ padding:'24px', textAlign:'center', color:'var(--t2)', fontSize:'13px' }}>No items yet</div>
+              <div style={{ padding:'24px', textAlign:'center', color:'var(--t2)', fontSize:'13px' }}>{t('pos.noOrderItems')}</div>
             )}
           </div>
 
           {cart.length > 0 && (
             <div className="cart-section">
-              <div className="cart-title">🛒 Cart (not sent)</div>
+              <div className="cart-title"><ShoppingCart size={13} /> {t('pos.cart')}</div>
               {cart.map(c => (
                 <div key={c.menu_item_id} className="oi-row cart-row">
                   <div style={{ display:'flex', alignItems:'center', gap:'6px' }}>
-                    <button className="qty-btn" onClick={() => updateQty(c.menu_item_id, -1)}>−</button>
+                    <button className="qty-btn" onClick={() => updateQty(c.menu_item_id, -1)}><Minus size={14} /></button>
                     <span className="oi-qty">{c.quantity}×</span>
-                    <button className="qty-btn" onClick={() => updateQty(c.menu_item_id, +1)}>+</button>
+                    <button className="qty-btn" onClick={() => updateQty(c.menu_item_id, +1)}><Plus size={14} /></button>
                   </div>
                   <div className="oi-name">{c.name}</div>
                   <div className="oi-price">Rs. {(c.price * c.quantity).toLocaleString()}</div>
                 </div>
               ))}
-              <button className="btn btn-primary" style={{ width:'100%', marginTop:'10px' }} onClick={submitCart}>
-                🍳 Send to Kitchen (Rs. {cartTotal.toLocaleString()})
+              <button className="btn btn-primary send-btn" onClick={submitCart}>
+                <ChefHat size={18} /> {t('pos.sendKitchen')} · Rs. {cartTotal.toLocaleString()}
               </button>
             </div>
           )}
@@ -468,78 +482,87 @@ export default function BillingPage() {
 
         {/* Bill summary */}
         <div className="bill-summary">
-          <div className="bs-row"><span>Subtotal</span><span>Rs. {subtotal.toLocaleString()}</span></div>
-          <div className="bs-row"><span>Service ({tenant?.service_charge ?? 10}%)</span><span>Rs. {sc.toFixed(0)}</span></div>
-          {vatOn(tenant) && <div className="bs-row"><span>VAT ({tenant?.tax_rate ?? 0}%){T.incl ? ' incl.' : ''}</span><span>Rs. {tax.toFixed(0)}</span></div>}
+          <div className="bs-row"><span>{t('pos.subtotal')}</span><span>Rs. {subtotal.toLocaleString()}</span></div>
+          <div className="bs-row"><span>{t('pos.service')} ({tenant?.service_charge ?? 10}%)</span><span>Rs. {sc.toFixed(0)}</span></div>
+          {vatOn(tenant) && <div className="bs-row"><span>{t('pos.vat')} ({tenant?.tax_rate ?? 0}%){T.incl ? ' ' + t('pos.incl') : ''}</span><span>Rs. {tax.toFixed(0)}</span></div>}
           <div className="bs-row">
-            <span>Discount</span>
+            <span>{t('pos.discount')}</span>
             <input type="number" className="discount-input" value={discount} onChange={e => setDiscount(Number(e.target.value))} placeholder="0" min="0" />
           </div>
           {Number(tenant?.corkage_fee) > 0 && (
             <div className="bs-row">
-              <span>🍾 BYOB bottles (Rs. {Number(tenant.corkage_fee).toLocaleString()} each)</span>
+              <span>🍾 {t('pos.byob')} (Rs. {Number(tenant.corkage_fee).toLocaleString()} {t('pos.each')})</span>
               <span style={{ display:'flex', alignItems:'center', gap:6 }}>
-                <button className="qty-btn" onClick={() => setByob(b => Math.max(0, b - 1))}>−</button>
+                <button className="qty-btn" onClick={() => setByob(b => Math.max(0, b - 1))}><Minus size={14} /></button>
                 <strong>{byob}</strong>
-                <button className="qty-btn" onClick={() => setByob(b => b + 1)}>+</button>
+                <button className="qty-btn" onClick={() => setByob(b => b + 1)}><Plus size={14} /></button>
               </span>
             </div>
           )}
           <div className="bs-divider" />
-          <div className="bs-row bs-total"><span>TOTAL</span><span>Rs. {total.toFixed(0)}</span></div>
+          <div className="bs-row bs-total"><span>{t('pos.total')}</span><span>Rs. {total.toFixed(0)}</span></div>
 
           <div className="bs-row">
-            <span>Tip</span>
+            <span>{t('pos.tip')}</span>
             <input type="number" className="discount-input" value={tip} onChange={e => setTip(e.target.value)} placeholder="0" min="0" />
           </div>
-          {tipN > 0 && <div className="bs-row"><span>Customer pays</span><strong>Rs. {(total + tipN).toFixed(0)}</strong></div>}
+          {tipN > 0 && <div className="bs-row"><span>{t('pos.customerPays')}</span><strong>Rs. {(total + tipN).toFixed(0)}</strong></div>}
 
-          <div className="pay-label">Payment Method</div>
+          <div className="pay-label">{t('pos.payMethod')}</div>
           <div className="pay-methods">
             {PAY_METHODS.map(p => (
               <button key={p.k} className={`pay-btn ${payMethod === p.k ? 'active' : ''}`} onClick={() => setPayMethod(p.k)}>
-                <span>{p.icon}</span><span>{p.label}</span>
+                <p.Icon size={22} /><span>{t(p.tk)}</span>
               </button>
             ))}
           </div>
 
           {payMethod === 'cash' && (
             <>
-              <div className="bs-row"><span>Cash received</span>
+              <div className="bs-row"><span>{t('pos.cashGiven')}</span>
                 <input type="number" className="discount-input" value={cashGiven} onChange={e => setCashGiven(e.target.value)} placeholder="0" min="0" />
               </div>
-              {Number(cashGiven) > total + tipN && <div className="bs-row"><span>Change</span><strong>Rs. {(Number(cashGiven) - total - tipN).toFixed(0)}</strong></div>}
+              {quickCash.length > 0 && (
+                <div className="cash-chips">
+                  {quickCash.map(v => (
+                    <button key={v} type="button" className={`cash-chip ${Number(cashGiven) === v ? 'on' : ''}`} onClick={() => setCashGiven(String(v))}>
+                      {v === due ? t('pos.exact') : v.toLocaleString()}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {Number(cashGiven) > total + tipN && <div className="bs-row"><span>{t('pos.change')}</span><strong>Rs. {(Number(cashGiven) - total - tipN).toFixed(0)}</strong></div>}
             </>
           )}
           {payMethod !== 'cash' && (
-            <div className="bs-row"><span>Reference / approval no.</span>
-              <input className="discount-input" style={{ width: 130 }} value={payRef} onChange={e => setPayRef(e.target.value)} placeholder="optional" />
+            <div className="bs-row"><span>{t('pos.ref')}</span>
+              <input className="discount-input" style={{ width: 130 }} value={payRef} onChange={e => setPayRef(e.target.value)} placeholder={t('pos.optional')} />
             </div>
           )}
           {payMethod === 'mobile' && tenant?.pay_qr_url && (
             <div style={{ textAlign: 'center', margin: '8px 0' }}>
               <img src={tenant.pay_qr_url} alt="Pay QR" style={{ width: 190, maxWidth: '100%', background: '#fff', borderRadius: 10, padding: 4 }} />
-              <div className="split-label">Scan to pay Rs. {(total + tipN).toFixed(0)}</div>
+              <div className="split-label">{t('pos.scanPay')} Rs. {(total + tipN).toFixed(0)}</div>
             </div>
           )}
 
-          <button className="settle-btn" onClick={settleBill} disabled={!items.length}>✅ Settle & Close</button>
+          <button className="settle-btn" onClick={settleBill} disabled={!items.length}><CheckCircle2 size={20} /> {t('pos.settle')} · Rs. {Math.round(total + tipN).toLocaleString()}</button>
 
           {/* Split bill */}
           <div className="split-row">
-            <span className="split-label">Split Bill</span>
+            <span className="split-label">{t('pos.split')}</span>
             <div style={{ display:'flex', alignItems:'center', gap:6 }}>
-              <button className="qty-btn" onClick={() => setSplitCount(Math.max(2, splitCount - 1))}>−</button>
+              <button className="qty-btn" onClick={() => setSplitCount(Math.max(2, splitCount - 1))}><Minus size={14} /></button>
               <span style={{ minWidth:20, textAlign:'center', fontSize:13 }}>{splitCount}</span>
-              <button className="qty-btn" onClick={() => setSplitCount(Math.min(10, splitCount + 1))}>+</button>
+              <button className="qty-btn" onClick={() => setSplitCount(Math.min(10, splitCount + 1))}><Plus size={14} /></button>
             </div>
           </div>
           <div style={{ display:'flex', gap:6, marginBottom:8 }}>
-            <button className="split-btn" onClick={() => initSplit('equal')} disabled={!items.length}>✂️ Split Equally</button>
-            <button className="split-btn" onClick={() => initSplit('custom')} disabled={!items.length}>⚖️ Custom Split</button>
+            <button className="split-btn" onClick={() => initSplit('equal')} disabled={!items.length}><Scissors size={15} /> {t('pos.splitEq')}</button>
+            <button className="split-btn" onClick={() => initSplit('custom')} disabled={!items.length}><Scale size={15} /> {t('pos.splitCustom')}</button>
           </div>
 
-          <button className="print-btn" onClick={printReceipt} disabled={printing}>🖨️ Print Receipt</button>
+          <button className="print-btn" onClick={printReceipt} disabled={printing}><Printer size={17} /> {t('pos.print')}</button>
         </div>
       </div>
 
