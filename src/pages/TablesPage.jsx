@@ -26,6 +26,8 @@ export default function TablesPage() {
   const [adding,  setAdding]  = useState(false)
   const [editT,   setEditT]   = useState(null)   // { id, number, capacity, section, status }
   const [saving,  setSaving]  = useState(false)
+  const [moveT,   setMoveT]   = useState(null)   // table whose order is being moved / merged
+  const [moving,  setMoving]  = useState(false)
 
   useEffect(() => { loadTables() }, [tenant?.id])
 
@@ -184,6 +186,52 @@ export default function TablesPage() {
     toast.success('Table deleted'); setQrModal(null); loadTables()
   }
 
+  // ── transfer to an empty table / merge into another occupied table ──
+  const OPEN_STATUSES = ['pending','confirmed','preparing','ready','served']
+  async function openOrderOf(tableId) {
+    const { data, error } = await supabase.from('orders').select('id, subtotal, total')
+      .eq('table_id', tableId).in('status', OPEN_STATUSES).order('created_at', { ascending: false }).limit(1)
+    if (error) throw error
+    return data?.[0] || null
+  }
+
+  async function doMove(target) {
+    if (!isOnline()) return toast.error('Internet needed to move / merge tables')
+    const src = moveT
+    const isMerge = target.status === 'occupied'
+    if (!window.confirm(isMerge ? `Merge ${src.number} into ${target.number}?` : `Move ${src.number}'s order to ${target.number}?`)) return
+    setMoving(true)
+    try {
+      const srcOrder = await openOrderOf(src.id)
+      if (!srcOrder) throw new Error(`${src.number} has no open order`)
+      const now = new Date().toISOString()
+
+      if (!isMerge) {
+        let r = await supabase.from('orders').update({ table_id: target.id }).eq('id', srcOrder.id)
+        if (r.error) throw r.error
+        r = await supabase.from('restaurant_tables').update({ status: 'occupied' }).eq('id', target.id)
+        if (r.error) throw r.error
+      } else {
+        const dstOrder = await openOrderOf(target.id)
+        if (!dstOrder) throw new Error(`${target.number} has no open order`)
+        let r = await supabase.from('order_items').update({ order_id: dstOrder.id }).eq('order_id', srcOrder.id)
+        if (r.error) throw r.error
+        const { data: its, error: e2 } = await supabase.from('order_items').select('price, quantity, status').eq('order_id', dstOrder.id)
+        if (e2) throw e2
+        const sub = (its || []).filter(i => i.status !== 'cancelled').reduce((a, i) => a + Number(i.price) * Number(i.quantity), 0)
+        r = await supabase.from('orders').update({ subtotal: sub, total: sub, updated_at: now }).eq('id', dstOrder.id)
+        if (r.error) throw r.error
+        r = await supabase.from('orders').update({ status: 'cancelled', subtotal: 0, total: 0, updated_at: now }).eq('id', srcOrder.id)
+        if (r.error) throw r.error
+      }
+      const r3 = await supabase.from('restaurant_tables').update({ status: 'available' }).eq('id', src.id)
+      if (r3.error) throw r3.error
+      toast.success(isMerge ? `Merged into ${target.number}` : `Moved to ${target.number}`)
+      setMoveT(null); loadTables()
+    } catch (e) { toast.error(e.message || 'Failed') }
+    finally { setMoving(false) }
+  }
+
   const filtered = filter === 'all' ? tables : tables.filter(t => t.status === filter)
   const counts   = STATUS.slice(1).reduce((acc,s)=>({...acc,[s]:tables.filter(t=>t.status===s).length}),{})
 
@@ -222,7 +270,7 @@ export default function TablesPage() {
             ? <div className="empty-state" style={{padding:'80px'}}>No tables yet. Tap “➕ Add table” above.</div>
             : <div className="table-grid">
                 {filtered.map(t => (
-                  <TableCard key={t.id} table={t} onOpen={openTable} onQR={generateQR} onEdit={tb => setEditT({ id: tb.id, number: tb.number, capacity: tb.capacity || 4, section: tb.section || 'main', status: tb.status })} />
+                  <TableCard key={t.id} table={t} onOpen={openTable} onQR={generateQR} onMove={setMoveT} onEdit={tb => setEditT({ id: tb.id, number: tb.number, capacity: tb.capacity || 4, section: tb.section || 'main', status: tb.status })} />
                 ))}
               </div>
         }
@@ -313,6 +361,33 @@ export default function TablesPage() {
         </div>
       )}
 
+      {moveT && (
+        <div className="modal-overlay" onClick={()=>setMoveT(null)}>
+          <div className="modal" onClick={e=>e.stopPropagation()}>
+            <div className="modal-head">
+              <div className="modal-title">🔀 Move / merge — {moveT.number}</div>
+              <button className="modal-close" onClick={()=>setMoveT(null)}>✕</button>
+            </div>
+            <div className="modal-body">
+              <div className="mv-label">Move to an empty table</div>
+              <div className="mv-grid">
+                {tables.filter(t => t.id !== moveT.id && t.status === 'available').map(t => (
+                  <button key={t.id} className="mv-btn mv-free" disabled={moving} onClick={()=>doMove(t)}>{t.number}</button>
+                ))}
+                {!tables.some(t => t.id !== moveT.id && t.status === 'available') && <div className="mv-none">No empty tables</div>}
+              </div>
+              <div className="mv-label" style={{marginTop:16}}>Merge into another occupied table</div>
+              <div className="mv-grid">
+                {tables.filter(t => t.id !== moveT.id && t.status === 'occupied').map(t => (
+                  <button key={t.id} className="mv-btn mv-busy" disabled={moving} onClick={()=>doMove(t)}>{t.number}</button>
+                ))}
+                {!tables.some(t => t.id !== moveT.id && t.status === 'occupied') && <div className="mv-none">No other occupied tables</div>}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {sheet && createPortal(
         <div className="qr-sheet">
           {sheet.map(t => (
@@ -329,11 +404,14 @@ export default function TablesPage() {
   )
 }
 
-function TableCard({ table, onOpen, onQR, onEdit }) {
+function TableCard({ table, onOpen, onQR, onEdit, onMove }) {
   return (
     <div className={`table-card tc-${table.status}`} onClick={() => onOpen(table)}>
       <div className="tc-qr" onClick={e=>{e.stopPropagation(); onQR(table)}} title="Generate QR">⬛</div>
       <div className="tc-edit" onClick={e=>{e.stopPropagation(); onEdit(table)}} title="Edit table">✏️</div>
+      {table.status === 'occupied' && (
+        <div className="tc-move" onClick={e=>{e.stopPropagation(); onMove(table)}} title="Move / merge table">🔀</div>
+      )}
       <div className="tc-num">{table.number}</div>
       <div className={`tc-status ts-${table.status}`}>{STATUS_LABEL[table.status]}</div>
       <div className="tc-cap">👥 {table.capacity} seats</div>

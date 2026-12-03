@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useStore } from '../store/useStore'
 import toast from 'react-hot-toast'
+import { RecipesTab, IssueTab } from './InventoryExtras'
 import './InventoryPage.css'
 
 const UNITS      = ['kg','g','L','ml','pcs','dozen','box','bottle','bag','can']
@@ -148,7 +149,14 @@ export default function InventoryPage() {
       <div className="inv-tabs">
         <button className={`inv-tab ${activeTab==='stock'?'active':''}`} onClick={() => setActiveTab('stock')}>📦 Stock Items</button>
         <button className={`inv-tab ${activeTab==='log'?'active':''}`}   onClick={() => setActiveTab('log')}>📋 Movement Log</button>
+        {(tenant?.inventory_mode === 'recipe' || tenant?.inventory_mode === 'issue') &&
+          <button className={`inv-tab ${activeTab==='recipes'?'active':''}`} onClick={() => setActiveTab('recipes')}>🍳 Recipes</button>}
+        {tenant?.inventory_mode === 'issue' &&
+          <button className={`inv-tab ${activeTab==='issue'?'active':''}`} onClick={() => setActiveTab('issue')}>🚚 Issue to Kitchen</button>}
       </div>
+
+      {activeTab === 'recipes' && <RecipesTab tenant={tenant} items={items} />}
+      {activeTab === 'issue'   && <IssueTab tenant={tenant} staff={staff} items={items} reload={loadAll} />}
 
       {activeTab === 'stock' && (
         <div className="inv-body">

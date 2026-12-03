@@ -144,10 +144,15 @@ export default function PrintStationPage() {
   const toggleSt = k => setStations(s => s.includes(k) ? s.filter(x => x !== k) : [...s, k])
   const w = tenant?.receipt_width || 80
 
-  function testPrint() {
-    const t = { id: 'test' + Date.now(), station: 'kitchen', stationLabel: 'TEST', order_number: '#TEST', table: 'T1', type: 'dine_in',
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), items: [{ name: 'Test item', quantity: 1, notes: 'printer check' }] }
-    printTickets([t])
+  // which = 'kitchen' | 'bar' | 'both'  (both = routing test: one ticket per station, each must come out on ITS printer)
+  function testPrint(which = 'kitchen') {
+    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    const mk = (st, item) => ({ id: 'test-' + st + Date.now(), station: st, stationLabel: st.toUpperCase() + ' TEST', order_number: '#TEST', table: 'T1', type: 'dine_in', time,
+      items: [{ name: item, quantity: 1, notes: 'goes to the ' + st.toUpperCase() + ' printer' }] })
+    const list = []
+    if (which === 'kitchen' || which === 'both') list.push(mk('kitchen', 'Test Fried Rice'))
+    if (which === 'bar'     || which === 'both') list.push(mk('bar', 'Test Mojito'))
+    printTickets(list)
   }
 
   return (
@@ -222,7 +227,9 @@ export default function PrintStationPage() {
               <button className={`btn ${running ? '' : 'btn-primary'}`} onClick={() => setRunning(r => !r)} disabled={!stations.length}>
                 {running ? '⏹ Stop printing' : '▶ Start printing'}
               </button>
-              <button className="btn" onClick={testPrint}>🖨️ Test print</button>
+              <button className="btn" onClick={() => testPrint('kitchen')}>🖨️ Test Kitchen</button>
+              <button className="btn" onClick={() => testPrint('bar')}>🍹 Test Bar</button>
+              <button className="btn" onClick={() => testPrint('both')}>🔀 Routing test</button>
             </div>
             <div className={`ps-status ${running ? 'run' : ''}`}>
               {running ? (online ? '🟢 Listening for new orders… keep this page open' : '🟠 Offline — will print when internet returns') : '⚪ Stopped'}

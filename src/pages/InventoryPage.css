@@ -74,3 +74,27 @@
   .inv-filters { flex-direction: column; align-items: stretch; }
   .inv-move-types { grid-template-columns: 1fr; }
 }
+
+/* Recipes + Issue tabs (InventoryExtras.jsx) */
+.ix-card { background: var(--s1); border: 1px solid var(--border); border-radius: var(--rs); padding: 14px 16px; margin-bottom: 12px; }
+.ix-label { display: block; font-size: 12px; color: var(--t2); margin-bottom: 6px; }
+.ix-full { width: 100%; }
+.ix-title { font-size: 14px; margin-bottom: 10px; color: var(--t2); }
+.ix-title b { color: var(--text); }
+.ix-empty, .ix-hint { font-size: 13px; color: var(--t2); padding: 8px 2px; line-height: 1.6; }
+.ix-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.ix-main { font-weight: 600; flex: 1; min-width: 0; }
+.ix-sub { font-size: 13px; color: var(--t2); }
+.ix-x { background: none; border: 0; color: var(--red); font-size: 16px; cursor: pointer; padding: 6px 8px; }
+.ix-add { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.ix-add .mn-select { flex: 2; min-width: 140px; }
+.ix-qty { width: 90px; }
+.ix-total { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+.ix-total div { background: var(--s2); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; }
+.ix-total span { font-size: 11px; color: var(--t2); }
+.ix-total b { font-size: 15px; }
+.ix-good { color: var(--green); } .ix-bad { color: var(--red); }
+.ix-row-big { background: var(--s1); border: 1px solid var(--border); border-radius: var(--rs); padding: 12px 14px; margin-bottom: 8px; flex-wrap: wrap; }
+.ix-split { display: flex; gap: 14px; font-size: 13px; color: var(--t2); flex-wrap: wrap; }
+.ix-split b { color: var(--text); }
+.ix-pills { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }

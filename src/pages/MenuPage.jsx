@@ -7,7 +7,13 @@ import ImageUploadField from '../components/ImageUploadField'
 import './MenuPage.css'
 
 const CATEGORY_ICONS = ['🍽️','🍛','🍜','🍕','🍔','🥗','🍱','🍣','🍤','🥩','🍗','🥘','🍲','🥪','🌮','🍝','🥟','🍦','🍰','☕','🧃','🍺','🥤','🍹']
-const EMPTY_CAT  = { name: '', icon: '🍽️', sort_order: 0, active: true }
+const STATIONS = [
+  { k: 'kitchen', label: '👨‍🍳 Kitchen' },
+  { k: 'bar',     label: '🍹 Bar' },
+  { k: 'none',    label: '🚫 No ticket' },
+]
+const stationLabel = k => (STATIONS.find(x => x.k === k) || STATIONS[0]).label
+const EMPTY_CAT  = { name: '', icon: '🍽️', sort_order: 0, active: true, station: 'kitchen' }
 const EMPTY_ITEM = { name: '', description: '', price: '', category_id: '', is_available: true, is_veg: false, preparation_time: 15, image_url: '', sort_order: 0, badge: '', calories: '', name_si: '', description_si: '' }
 
 export default function MenuPage() {
@@ -44,7 +50,7 @@ export default function MenuPage() {
   }
 
   function openAddCat() { setCatForm({ ...EMPTY_CAT, sort_order: categories.length }); setCatModal('add') }
-  function openEditCat(cat) { setCatForm({ name: cat.name, icon: cat.icon, sort_order: cat.sort_order, active: cat.active }); setCatModal(cat) }
+  function openEditCat(cat) { setCatForm({ name: cat.name, icon: cat.icon, sort_order: cat.sort_order, active: cat.active, station: cat.station || 'kitchen' }); setCatModal(cat) }
 
   async function saveCat() {
     if (!catForm.name.trim()) { toast.error('Category name required'); return }
@@ -52,9 +58,16 @@ export default function MenuPage() {
     try {
       const payload = { ...catForm, name: catForm.name.trim(), tenant_id: tenant.id }
       const isEdit  = catModal && catModal !== 'add'
-      const { error } = isEdit
-        ? await supabase.from('menu_categories').update(payload).eq('id', catModal.id)
-        : await supabase.from('menu_categories').insert(payload)
+      const run = pl => isEdit
+        ? supabase.from('menu_categories').update(pl).eq('id', catModal.id)
+        : supabase.from('menu_categories').insert(pl)
+      let { error } = await run(payload)
+      if (error && /station/.test(error.message || '')) {
+        // patch 10 SQL not run yet → save without the print station
+        const { station, ...old } = payload
+        ;({ error } = await run(old))
+        if (!error) toast('Saved (run RUN_ME_ALL_PATCHES.sql to enable Kitchen / Bar print stations)', { icon: 'ℹ️', duration: 5000 })
+      }
       if (error) throw error
       toast.success(isEdit ? 'Category updated!' : 'Category added!')
       setCatModal(null); await loadAll()
@@ -266,7 +279,7 @@ export default function MenuPage() {
                     <div className="mn-cat-icon">{cat.icon}</div>
                     <div className="mn-cat-info">
                       <div className="mn-cat-name">{cat.name}</div>
-                      <div className="mn-cat-meta">{count} item{count !== 1 ? 's' : ''} · order #{cat.sort_order}</div>
+                      <div className="mn-cat-meta">{count} item{count !== 1 ? 's' : ''} · order #{cat.sort_order} · {stationLabel(cat.station)}</div>
                     </div>
                     <div className="mn-cat-right">
                       <button className={`mn-toggle ${cat.active ? 'on' : 'off'}`} onClick={() => toggleCatActive(cat)}><span className="mn-toggle-knob" /></button>
@@ -299,6 +312,12 @@ export default function MenuPage() {
                 <div className="mn-icon-grid">
                   {CATEGORY_ICONS.map(ic => <button key={ic} className={`mn-icon-btn ${catForm.icon === ic ? 'selected' : ''}`} onClick={() => setCatForm(f => ({ ...f, icon: ic }))}>{ic}</button>)}
                 </div>
+              </div>
+              <div className="mn-field">
+                <label>Print station (order ticket goes to)</label>
+                <select className="mn-input" value={catForm.station} onChange={e => setCatForm(f => ({ ...f, station: e.target.value }))}>
+                  {STATIONS.map(st => <option key={st.k} value={st.k}>{st.label}</option>)}
+                </select>
               </div>
               <div className="mn-field">
                 <label>Sort Order</label>

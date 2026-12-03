@@ -197,7 +197,11 @@ export default function KitchenPage() {
           ].map(f => (
             <button key={f.k} className={`kf-btn ${filter === f.k ? 'active' : ''}`} onClick={() => setFilter(f.k)}>{f.l}</button>
           ))}
-          <button className="btn" style={{ marginLeft: 'auto', fontSize: 12, padding: '7px 14px' }} onClick={loadTickets}>🔄 Refresh</button>
+          {filter === 'ready' && filtered.length > 0 && (
+            <button className="btn btn-primary" style={{ marginLeft: 'auto', fontSize: 12, padding: '7px 14px' }}
+              onClick={async () => { if (window.confirm(`Clear all ${filtered.length} ready ticket(s)?`)) { for (const t of filtered) await act(t, 'served') } }}>✓ Clear all ready</button>
+          )}
+          <button className="btn" style={{ marginLeft: filter === 'ready' && filtered.length > 0 ? 0 : 'auto', fontSize: 12, padding: '7px 14px' }} onClick={loadTickets}>🔄 Refresh</button>
         </div>
 
         {loading
@@ -261,7 +265,7 @@ function KDSTicket({ ticket, urgency, elapsed, onStatus, onItemStatus, stationMo
           </>
         )}
         {status === 'ready' && (
-          <button className="kds-btn kb-served" onClick={() => onStatus(ticket, 'served')}>🛎 Mark as Served</button>
+          <button className="kds-btn kb-served" onClick={() => onStatus(ticket, 'served')}>{stationMode ? '✓ Done — clear' : '🛎 Mark as Served'}</button>
         )}
       </div>
     </div>
