@@ -1,13 +1,16 @@
 // src/pages/LoginPage.jsx  (Login — EN / සිං / த)
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Eye, EyeOff, LogIn, AlertCircle, Loader2 } from 'lucide-react'
+import { Eye, EyeOff, LogIn, AlertCircle, Loader2, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { supabase } from '../lib/supabase'
 import LogoMark from '../components/Logo'
 import LanguageSwitcher from '../components/LanguageSwitcher'
 import { useI18n } from '../lib/i18n'
 import './LoginPage.css'
+
+const BUILD_NO   = typeof __BUILD_NO__   !== 'undefined' ? __BUILD_NO__   : 'dev'
+const BUILD_DATE = typeof __BUILD_DATE__ !== 'undefined' ? __BUILD_DATE__ : ''
 
 export default function LoginPage() {
   const navigate = useNavigate()
@@ -17,6 +20,14 @@ export default function LoginPage() {
   const [show, setShow]       = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError]     = useState('')
+  const [legal, setLegal]     = useState(null)   // 'terms' | 'privacy' | null
+
+  useEffect(() => {
+    if (!legal) return
+    const onKey = e => { if (e.key === 'Escape') setLegal(null) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [legal])
 
   async function handleLogin(e) {
     e.preventDefault()
@@ -98,10 +109,31 @@ export default function LoginPage() {
         </section>
 
         <footer className="login-footer">
-          {t('login.contact')} info.smartbizsoftwares@gmail.com
-          <br />{t('login.powered')}
+          <div>{t('login.contact')} info.smartbizsoftwares@gmail.com</div>
+          <div className="lf-links">
+            <button type="button" onClick={() => setLegal('terms')}>{t('login.terms')}</button>
+            <span>|</span>
+            <button type="button" onClick={() => setLegal('privacy')}>{t('login.privacy')}</button>
+          </div>
+          <div>© {new Date().getFullYear()} SmartBiz Software Solutions. {t('login.rights')}</div>
+          <div className="lf-build">{t('login.build')} {BUILD_NO}{BUILD_DATE ? ` · ${BUILD_DATE}` : ''}</div>
         </footer>
       </main>
+
+      {legal && (
+        <div className="lg-overlay" onClick={() => setLegal(null)}>
+          <div className="lg-modal" role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}>
+            <div className="lg-modal-head">
+              <h2>{legal === 'terms' ? t('legal.termsTitle') : t('legal.privacyTitle')}</h2>
+              <button type="button" onClick={() => setLegal(null)} aria-label={t('login.close')}><X size={20} /></button>
+            </div>
+            <ol className="lg-modal-body">
+              {(legal === 'terms' ? ['t1', 't2', 't3', 't4', 't5'] : ['p1', 'p2', 'p3', 'p4']).map(k => <li key={k}>{t('legal.' + k)}</li>)}
+            </ol>
+            <button type="button" className="login-btn lg-modal-ok" onClick={() => setLegal(null)}>{t('login.close')}</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

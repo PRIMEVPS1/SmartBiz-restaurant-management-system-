@@ -2,7 +2,18 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
+// Build number shown on the login page: YYYY.MM.DD + short git commit (Cloudflare provides CF_PAGES_COMMIT_SHA)
+const now = new Date()
+const p2 = n => String(n).padStart(2, '0')
+const BUILD_NO = `${now.getFullYear()}.${p2(now.getMonth() + 1)}.${p2(now.getDate())}` +
+  (process.env.CF_PAGES_COMMIT_SHA ? '-' + process.env.CF_PAGES_COMMIT_SHA.slice(0, 7) : '')
+const BUILD_DATE = now.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })   // e.g. "Dec 2026"
+
 export default defineConfig({
+  define: {
+    __BUILD_NO__: JSON.stringify(BUILD_NO),
+    __BUILD_DATE__: JSON.stringify(BUILD_DATE),
+  },
   plugins: [
     react(),
     VitePWA({
