@@ -102,7 +102,7 @@ export default function AppShell() {
     : 'SB'
 
   return (
-    <div className={`shell ${sidebarOpen ? '' : 'sidebar-collapsed'} ${display ? 'display-mode' : ''}`}>
+    <div className={`shell ${sidebarOpen ? '' : 'sidebar-collapsed'} ${display ? 'display-mode' : ''} ${location.pathname.startsWith('/pos') ? 'route-pos' : ''}`}>
       <aside className="sidebar">
         <div className="sb-head">
           <div className="sb-brand">

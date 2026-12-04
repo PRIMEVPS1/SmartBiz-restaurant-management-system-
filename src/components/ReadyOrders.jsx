@@ -63,7 +63,7 @@ export default function ReadyOrders() {
   const n = rows.length
   return (
     <>
-      <button onClick={() => setOpen(o => !o)} title="Ready to bill"
+      <button className="fab-bell" onClick={() => setOpen(o => !o)} title="Ready to bill"
         style={{ position: 'fixed', right: 80, bottom: 16, zIndex: 880, width: 54, height: 54, borderRadius: 27, border: 0, background: n ? '#15803d' : '#182235', color: '#fff', fontSize: 24, cursor: 'pointer', boxShadow: '0 6px 18px rgba(0,0,0,.4)' }}>
         🍽{n > 0 && <span style={{ position: 'absolute', top: -4, right: -4, background: '#fff', color: '#15803d', borderRadius: 11, minWidth: 22, height: 22, fontSize: 12, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{n}</span>}
       </button>

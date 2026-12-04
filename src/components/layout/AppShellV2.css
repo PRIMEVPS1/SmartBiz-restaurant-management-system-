@@ -60,3 +60,8 @@
 /* page content area */
 .main-content { background: var(--bg); }
 .locked-box { background: var(--s1); }
+
+/* floating bells (new orders / ready to bill): keep clear of the POS bottom bar on phones */
+@media (max-width: 900px) {
+  .route-pos .fab-bell { bottom: 88px !important; }
+}

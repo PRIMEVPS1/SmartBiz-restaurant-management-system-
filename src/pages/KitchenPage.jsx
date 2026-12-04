@@ -11,13 +11,17 @@ import { localGetAll, localPut } from '../lib/offlineDB'
 import { useStore } from '../store/useStore'
 import { isOnline } from '../lib/supabase'
 import toast from 'react-hot-toast'
+import { ChefHat, Wine, LayoutGrid, Maximize2, Monitor, RefreshCw, Check, Play, Undo2, BellRing, Clock, CircleCheck, Circle } from 'lucide-react'
+import { useI18n } from '../lib/i18n'
 import './KitchenPage.css'
 
 const STATIONS = { all: { label: 'All', icon: '🍽️' }, kitchen: { label: 'Kitchen', icon: '🍳' }, bar: { label: 'Bar', icon: '🍹' } }
+const ST_ICON = { all: LayoutGrid, kitchen: ChefHat, bar: Wine }
 const isAccepted = i => i.accepted_at !== null            // undefined (old DB) counts as accepted
 
 export default function KitchenPage() {
   const { tenant } = useStore()
+  const { t } = useI18n()
   const [params, setParams] = useSearchParams()
   const station = STATIONS[params.get('station')] ? params.get('station') : 'all'
   const display = params.get('display') === '1'
@@ -166,53 +170,60 @@ export default function KitchenPage() {
   const isActive = t => ['pending', 'confirmed', 'preparing'].includes(t.vstatus)
   const filtered = filter === 'active' ? view.filter(isActive) : filter === 'ready' ? view.filter(t => t.vstatus === 'ready') : view
   const urgency = t => { const m = Math.floor((Date.now() - new Date(t.created_at)) / 60000); return m >= 20 ? 'urgent' : m >= 10 ? 'mid' : 'new' }
-  const elapsed = ts => { const m = Math.floor((Date.now() - new Date(ts)) / 60000); return m < 1 ? 'just now' : `${m}m` }
+  const elapsed = ts => { const m = Math.floor((Date.now() - new Date(ts)) / 60000); return m < 1 ? t('kd.justNow') : `${m}m` }
   const setStation = s => setParams(p => { const n = new URLSearchParams(p); if (s === 'all') n.delete('station'); else n.set('station', s); return n }, { replace: true })
   const fullscreen = () => { try { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen() } catch { /* ignore */ } }
 
+  const nActive = view.filter(isActive).length
+  const nReady  = view.filter(x => x.vstatus === 'ready').length
+  const StIcon  = ST_ICON[station]
+
   return (
-    <div className="page-wrap">
+    <div className={`page-wrap kds-wrap ${display ? 'kds-display' : ''}`}>
       <div className="topbar">
         <div className="topbar-title">
-          {STATIONS[station].icon} {display && station !== 'all' ? STATIONS[station].label.toUpperCase() : 'Kitchen Display'} <small>{display ? (tenant?.name || '') : 'Live KDS'}</small>
+          <StIcon size={20} className="kds-title-ico" /> {display && station !== 'all' ? t('kd.' + station).toUpperCase() : t('kd.title')} <small>{display ? (tenant?.name || '') : ''}</small>
         </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <span className="live-badge">● LIVE</span>
-          <span style={{ fontSize: 12, color: 'var(--t2)' }}>{filtered.length} ticket{filtered.length !== 1 ? 's' : ''}</span>
-          {display && <button className="btn" style={{ fontSize: 12, padding: '7px 12px' }} onClick={fullscreen}>⛶ Full screen</button>}
-          {!display && <button className="btn" style={{ fontSize: 12, padding: '7px 12px' }} onClick={() => setScreensOpen(true)}>🖥 Screens</button>}
+        <div className="kds-tools">
+          <span className="live-badge">● {t('kd.live')}</span>
+          <span className="kds-count">{filtered.length} {t('kd.tickets')}</span>
+          {display && <button className="btn kds-tool" onClick={fullscreen} title={t('kd.fullscreen')}><Maximize2 size={16} /> <span>{t('kd.fullscreen')}</span></button>}
+          {!display && <button className="btn kds-tool" onClick={() => setScreensOpen(true)} title={t('kd.screens')}><Monitor size={16} /> <span>{t('kd.screens')}</span></button>}
+          <button className="btn kds-tool" onClick={loadTickets} title={t('kd.refresh')}><RefreshCw size={16} /></button>
         </div>
       </div>
 
       <div className="kds-body">
         <div className="kds-filters">
-          {!display && Object.keys(STATIONS).map(s => (
-            <button key={s} className={`kf-btn ${station === s ? 'active' : ''}`} onClick={() => setStation(s)}>{STATIONS[s].icon} {STATIONS[s].label}</button>
-          ))}
-          {!display && <span style={{ width: 10 }} />}
-          {[
-            { k: 'active', l: `Active (${view.filter(isActive).length})` },
-            { k: 'ready',  l: `Ready (${view.filter(t => t.vstatus === 'ready').length})` },
-            { k: 'all',    l: `All (${view.length})` },
-          ].map(f => (
-            <button key={f.k} className={`kf-btn ${filter === f.k ? 'active' : ''}`} onClick={() => setFilter(f.k)}>{f.l}</button>
-          ))}
-          {filter === 'ready' && filtered.length > 0 && (
-            <button className="btn btn-primary" style={{ marginLeft: 'auto', fontSize: 12, padding: '7px 14px' }}
-              onClick={async () => { if (window.confirm(`Clear all ${filtered.length} ready ticket(s)?`)) { for (const t of filtered) await act(t, 'served') } }}>✓ Clear all ready</button>
+          {!display && (
+            <div className="kds-seg">
+              {Object.keys(STATIONS).map(s => { const I = ST_ICON[s]; return (
+                <button key={s} className={`kds-seg-btn ${station === s ? 'active' : ''}`} onClick={() => setStation(s)}><I size={16} /> {t('kd.' + s)}</button>
+              ) })}
+            </div>
           )}
-          <button className="btn" style={{ marginLeft: filter === 'ready' && filtered.length > 0 ? 0 : 'auto', fontSize: 12, padding: '7px 14px' }} onClick={loadTickets}>🔄 Refresh</button>
+          <div className="kds-tabs">
+            {[
+              { k: 'active', l: t('kd.active'), n: nActive },
+              { k: 'ready',  l: t('kd.ready'),  n: nReady },
+              { k: 'all',    l: t('kd.allTab'), n: view.length },
+            ].map(f => (
+              <button key={f.k} className={`kds-tab kt2-${f.k} ${filter === f.k ? 'active' : ''}`} onClick={() => setFilter(f.k)}>{f.l} <b>{f.n}</b></button>
+            ))}
+          </div>
+          {filter === 'ready' && filtered.length > 0 && (
+            <button className="btn btn-primary kds-clear"
+              onClick={async () => { if (window.confirm(t('kd.confirmClear'))) { for (const x of filtered) await act(x, 'served') } }}><Check size={16} /> {t('kd.clearAll')}</button>
+          )}
         </div>
 
         {loading
-          ? <div className="empty-state" style={{ padding: 80 }}>Loading tickets...</div>
+          ? <div className="empty-state" style={{ padding: 80 }}>{t('kd.loading')}</div>
           : filtered.length === 0
             ? <div className="kds-empty">
-                <div style={{ fontSize: 64, marginBottom: 16 }}>{STATIONS[station].icon}</div>
-                <div style={{ fontFamily: 'Syne,sans-serif', fontWeight: 700, fontSize: 20, marginBottom: 8 }}>
-                  {filter === 'ready' ? 'No ready orders' : `${station === 'bar' ? 'Bar' : 'Kitchen'} is clear!`}
-                </div>
-                <div style={{ color: 'var(--t2)' }}>New orders will appear here automatically</div>
+                <div className="kds-empty-ico"><StIcon size={54} strokeWidth={1.4} /></div>
+                <div className="kds-empty-title">{filter === 'ready' ? t('kd.noReady') : station === 'bar' ? t('kd.clearBar') : t('kd.clearKitchen')}</div>
+                <div className="kds-empty-sub">{t('kd.newAuto')}</div>
               </div>
             : <div className="kds-grid">
                 {filtered.map(ticket => (
@@ -228,19 +239,26 @@ export default function KitchenPage() {
 }
 
 function KDSTicket({ ticket, urgency, elapsed, onStatus, onItemStatus, stationMode }) {
-  const tableNum = ticket.restaurant_tables?.number || (ticket.room_id ? 'Room' : 'Takeaway')
+  const { t } = useI18n()
+  const tableNum = ticket.restaurant_tables?.number || (ticket.room_id ? t('kd.room') : t('kd.takeaway'))
   const status = ticket.vstatus
-  const allReady = ticket.items.every(i => i.status === 'ready')
+  const waiting = status === 'pending' || status === 'confirmed'
+  const total = ticket.items.length
+  const nDone = ticket.items.filter(i => i.status === 'ready').length
+  const allReady = nDone === total
   return (
-    <div className={`kds-card kds-${urgency}`}>
+    <div className={`kds-card kds-${urgency} ks-${waiting ? 'pending' : status}`}>
       <div className="kds-head">
-        <div className="kds-table">{tableNum}</div>
+        <div className="kds-id">
+          <div className="kds-table">{tableNum}</div>
+          <div className="kds-num">{ticket.order_number}</div>
+        </div>
         <div className="kds-meta">
-          <span className={`kds-time kt-${urgency}`}>{elapsed}</span>
-          <span className={`pill ${status === 'pending' || status === 'confirmed' ? 'pill-pending' : status === 'preparing' ? 'pill-preparing' : 'pill-ready'}`}>{status}</span>
+          <span className={`kds-time kt-${urgency}`}><Clock size={14} /> {elapsed}</span>
+          <span className={`kds-status kst-${waiting ? 'pending' : status}`}>{t('kd.' + (waiting ? 'pending' : status))}</span>
         </div>
       </div>
-      <div className="kds-num">{ticket.order_number}</div>
+      <div className="kds-progress" title={`${nDone}/${total}`}><i style={{ width: `${total ? (nDone / total) * 100 : 0}%` }} /></div>
       <div className="kds-items">
         {ticket.items.map(item => (
           <div key={item.id} className={`kds-item ki-${item.status}`}>
@@ -249,23 +267,25 @@ function KDSTicket({ ticket, urgency, elapsed, onStatus, onItemStatus, stationMo
               <div className="ki-name">{item.name}</div>
               {item.notes && <div className="ki-note">⚠ {item.notes}</div>}
             </div>
-            <button className={`ki-check ${item.status === 'ready' ? 'done' : ''}`}
-              onClick={() => onItemStatus(item, item.status === 'ready' ? 'preparing' : 'ready')}>{item.status === 'ready' ? '✓' : '○'}</button>
+            <button className={`ki-check ${item.status === 'ready' ? 'done' : ''}`} aria-label={t('kd.done')}
+              onClick={() => onItemStatus(item, item.status === 'ready' ? 'preparing' : 'ready')}>
+              {item.status === 'ready' ? <CircleCheck size={26} /> : <Circle size={26} />}
+            </button>
           </div>
         ))}
       </div>
       <div className="kds-foot">
-        {(status === 'pending' || status === 'confirmed') && (
-          <button className="kds-btn kb-start" onClick={() => onStatus(ticket, 'preparing')}>▶ Start Cooking</button>
+        {waiting && (
+          <button className="kds-btn kb-start" onClick={() => onStatus(ticket, 'preparing')}><Play size={18} /> {t('kd.start')}</button>
         )}
         {status === 'preparing' && (
           <>
-            <button className="kds-btn kb-bump" onClick={() => onStatus(ticket, 'pending')}>← Back</button>
-            <button className="kds-btn kb-done" onClick={() => onStatus(ticket, 'ready')} disabled={!stationMode && !allReady}>✓ Ready to Serve</button>
+            <button className="kds-btn kb-bump" onClick={() => onStatus(ticket, 'pending')} aria-label={t('kd.back')}><Undo2 size={18} /></button>
+            <button className="kds-btn kb-done" onClick={() => onStatus(ticket, 'ready')} disabled={!stationMode && !allReady}><Check size={18} /> {t('kd.readyToServe')}</button>
           </>
         )}
         {status === 'ready' && (
-          <button className="kds-btn kb-served" onClick={() => onStatus(ticket, 'served')}>{stationMode ? '✓ Done — clear' : '🛎 Mark as Served'}</button>
+          <button className="kds-btn kb-served" onClick={() => onStatus(ticket, 'served')}><BellRing size={18} /> {stationMode ? t('kd.doneClear') : t('kd.markServed')}</button>
         )}
       </div>
     </div>

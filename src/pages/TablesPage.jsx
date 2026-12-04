@@ -7,17 +7,21 @@ import { localGetAll, offlineWrite } from '../lib/offlineDB'
 import { useStore } from '../store/useStore'
 import { isOnline } from '../lib/supabase'
 import toast from 'react-hot-toast'
+import { Plus, Printer, CalendarPlus, QrCode, Pencil, ArrowLeftRight, Users, Armchair } from 'lucide-react'
+import { useI18n } from '../lib/i18n'
 import './TablesPage.css'
 import './QRSheet.css'
 
 const STATUS = ['all','available','occupied','reserved','cleaning']
-const STATUS_LABEL = { available:'Available', occupied:'Occupied', reserved:'Reserved', cleaning:'Cleaning' }
+const SECTION_KEY = { main:'tb.main', outdoor:'tb.outdoor', vip:'tb.vip', bar:'tb.bar' }
 
 export default function TablesPage() {
   const navigate = useNavigate()
   const { tenant, staff } = useStore()
+  const { t } = useI18n()
   const [tables,  setTables]  = useState([])
   const [filter,  setFilter]  = useState('all')
+  const [sec,     setSec]     = useState('all')
   const [loading, setLoading] = useState(true)
   const [qrModal, setQrModal] = useState(null)
   const [sheet,   setSheet]   = useState(null)    // tables to print as QR cards
@@ -232,17 +236,18 @@ export default function TablesPage() {
     finally { setMoving(false) }
   }
 
-  const filtered = filter === 'all' ? tables : tables.filter(t => t.status === filter)
+  const sections = [...new Set(tables.map(x => x.section || 'main'))]
+  const filtered = tables.filter(x => (filter === 'all' || x.status === filter) && (sec === 'all' || (x.section || 'main') === sec))
   const counts   = STATUS.slice(1).reduce((acc,s)=>({...acc,[s]:tables.filter(t=>t.status===s).length}),{})
 
   return (
     <div className="page-wrap">
       <div className="topbar">
-        <div className="topbar-title">Tables & QR <small>Floor Plan</small></div>
-        <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-          <button className="btn" onClick={()=>setAddOpen(true)}>➕ Add table</button>
-          <button className="btn" onClick={printAll}>🖨️ Print all QR</button>
-          <button className="btn btn-primary" onClick={()=>navigate('/reservations')}>📅 Reserve</button>
+        <div className="topbar-title">{t('tb.title')} <small>{t('tb.sub')}</small></div>
+        <div className="tb-actions">
+          <button className="btn tb-btn" onClick={()=>setAddOpen(true)}><Plus size={17} /> <span>{t('tb.add')}</span></button>
+          <button className="btn tb-btn" onClick={printAll}><Printer size={17} /> <span>{t('tb.printAll')}</span></button>
+          <button className="btn btn-primary tb-btn" onClick={()=>navigate('/reservations')}><CalendarPlus size={17} /> <span>{t('tb.reserve')}</span></button>
         </div>
       </div>
 
@@ -251,26 +256,28 @@ export default function TablesPage() {
         <div className="status-row">
           {STATUS.map(s => (
             <button key={s} className={`status-filter ${filter===s?'active':''} sf-${s}`} onClick={()=>setFilter(s)}>
-              {s === 'all' ? `All (${tables.length})` : `${STATUS_LABEL[s]} (${counts[s]||0})`}
+              {s !== 'all' && <i className={`sf-dot d-${s}`} />}
+              {t('tb.' + s)} <b>{s === 'all' ? tables.length : (counts[s]||0)}</b>
             </button>
           ))}
         </div>
 
-        {/* Legend */}
-        <div className="legend">
-          <span className="legend-item li-available">● Available</span>
-          <span className="legend-item li-occupied">● Occupied</span>
-          <span className="legend-item li-reserved">● Reserved</span>
-          <span className="legend-item li-cleaning">● Cleaning</span>
-        </div>
+        {sections.length > 1 && (
+          <div className="sec-row">
+            <button className={`sec-chip ${sec==='all'?'on':''}`} onClick={()=>setSec('all')}>{t('tb.allSections')}</button>
+            {sections.map(x => (
+              <button key={x} className={`sec-chip ${sec===x?'on':''}`} onClick={()=>setSec(x)}>{SECTION_KEY[x] ? t(SECTION_KEY[x]) : x}</button>
+            ))}
+          </div>
+        )}
 
         {loading
-          ? <div className="empty-state" style={{padding:'80px'}}>Loading tables...</div>
+          ? <div className="empty-state" style={{padding:'80px'}}>{t('tb.loading')}</div>
           : filtered.length === 0
-            ? <div className="empty-state" style={{padding:'80px'}}>No tables yet. Tap “➕ Add table” above.</div>
+            ? <div className="empty-state" style={{padding:'80px'}}>{t('tb.empty')}</div>
             : <div className="table-grid">
-                {filtered.map(t => (
-                  <TableCard key={t.id} table={t} onOpen={openTable} onQR={generateQR} onMove={setMoveT} onEdit={tb => setEditT({ id: tb.id, number: tb.number, capacity: tb.capacity || 4, section: tb.section || 'main', status: tb.status })} />
+                {filtered.map(tb0 => (
+                  <TableCard key={tb0.id} table={tb0} onOpen={openTable} onQR={generateQR} onMove={setMoveT} onEdit={tb => setEditT({ id: tb.id, number: tb.number, capacity: tb.capacity || 4, section: tb.section || 'main', status: tb.status })} />
                 ))}
               </div>
         }
@@ -350,7 +357,7 @@ export default function TablesPage() {
                 </select></div>
               <div className="fg"><label className="label">Status</label>
                 <select className="input" value={editT.status} onChange={e=>setEditT(f=>({...f,status:e.target.value}))}>
-                  {STATUS.slice(1).map(st => <option key={st} value={st}>{STATUS_LABEL[st]}</option>)}
+                  {STATUS.slice(1).map(st => <option key={st} value={st}>{t('tb.' + st)}</option>)}
                 </select></div>
               <div style={{display:'flex',gap:8,marginTop:8}}>
                 <button type="button" className="btn" style={{flex:1}} onClick={()=>{ const tb = tables.find(x=>x.id===editT.id); if (tb) { setEditT(null); deleteTable(tb) } }}>🗑️ Delete</button>
@@ -405,23 +412,22 @@ export default function TablesPage() {
 }
 
 function TableCard({ table, onOpen, onQR, onEdit, onMove }) {
+  const { t } = useI18n()
+  const occ = table.status === 'occupied'
   return (
     <div className={`table-card tc-${table.status}`} onClick={() => onOpen(table)}>
-      <div className="tc-qr" onClick={e=>{e.stopPropagation(); onQR(table)}} title="Generate QR">⬛</div>
-      <div className="tc-edit" onClick={e=>{e.stopPropagation(); onEdit(table)}} title="Edit table">✏️</div>
-      {table.status === 'occupied' && (
-        <div className="tc-move" onClick={e=>{e.stopPropagation(); onMove(table)}} title="Move / merge table">🔀</div>
-      )}
+      <div className="tc-top">
+        <span className={`tc-pill ts-${table.status}`}>{t('tb.' + table.status)}</span>
+      </div>
       <div className="tc-num">{table.number}</div>
-      <div className={`tc-status ts-${table.status}`}>{STATUS_LABEL[table.status]}</div>
-      <div className="tc-cap">👥 {table.capacity} seats</div>
-      {table.section && <div className="tc-section">{table.section}</div>}
-      {table.status === 'occupied' && (
-        <div className="tc-action">Tap to view order</div>
-      )}
-      {table.status === 'available' && (
-        <div className="tc-action" style={{color:'var(--green)'}}>Tap to start order</div>
-      )}
+      <div className="tc-cap"><Users size={13} /> {table.capacity} {t('tb.seats')}</div>
+      {table.section && <div className="tc-section">{SECTION_KEY[table.section] ? t(SECTION_KEY[table.section]) : table.section}</div>}
+      <div className="tc-action">{occ ? t('tb.tapView') : table.status === 'available' ? t('tb.tapStart') : ''}</div>
+      <div className="tc-tools">
+        <button className="tc-tool" title={t('tb.qr')} aria-label={t('tb.qr')} onClick={e => { e.stopPropagation(); onQR(table) }}><QrCode size={16} /></button>
+        <button className="tc-tool" title={t('tb.edit')} aria-label={t('tb.edit')} onClick={e => { e.stopPropagation(); onEdit(table) }}><Pencil size={15} /></button>
+        {occ && <button className="tc-tool" title={t('tb.move')} aria-label={t('tb.move')} onClick={e => { e.stopPropagation(); onMove(table) }}><ArrowLeftRight size={16} /></button>}
+      </div>
     </div>
   )
 }
