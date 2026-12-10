@@ -81,3 +81,6 @@
 .kds-display .kds-table { font-size:32px; }
 .kds-display .ki-name { font-size:20px; }
 .kds-display .ki-qty { min-width:44px; height:44px; font-size:20px; }
+
+.kds-viewonly { display:flex; align-items:center; gap:8px; margin-bottom:14px; padding:10px 14px; border-radius:12px; background:var(--s2); border:1px dashed var(--border2); color:var(--t2); font-size:13px; font-weight:600; }
+.ki-check.ro { cursor:default; pointer-events:none; }

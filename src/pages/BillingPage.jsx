@@ -6,7 +6,7 @@ import { supabase } from '../lib/supabase'
 import { localGetAll, localPut, offlineWrite } from '../lib/offlineDB'
 import { useStore } from '../store/useStore'
 import { isOnline } from '../lib/supabase'
-import { calcTotals, vatOn } from '../lib/pricing'
+import { calcTotals, vatOn, fxLines } from '../lib/pricing'
 import { consumeByRecipe } from '../lib/inventoryEngine'
 import { agentAlive, agentPrint } from '../lib/printAgent'
 import toast from 'react-hot-toast'
@@ -15,10 +15,10 @@ import { useI18n } from '../lib/i18n'
 import './BillingPage.css'
 
 const PAY_METHODS = [
-  { k:'cash',   Icon: Banknote,   tk:'pos.cash'   },
-  { k:'card',   Icon: CreditCard, tk:'pos.card'   },
-  { k:'mobile', Icon: Smartphone, tk:'pos.mobile' },
-  { k:'bank',   Icon: Landmark,   tk:'pos.bank'   },
+  { k:'cash',   Icon: Banknote,   tk:'pos.cash',   label:'Cash'   },
+  { k:'card',   Icon: CreditCard, tk:'pos.card',   label:'Card'   },
+  { k:'mobile', Icon: Smartphone, tk:'pos.mobile', label:'QR / Mobile' },
+  { k:'bank',   Icon: Landmark,   tk:'pos.bank',   label:'Bank'   },
 ]
 
 export default function BillingPage() {
@@ -302,11 +302,13 @@ export default function BillingPage() {
     L.push({ rule: true })
     L.push({ text: 'Subtotal', pair: m(subtotal) })
     if (sc > 0) L.push({ text: `Service charge ${T.scRate}%`, pair: m(sc) })
+    ;(T.levies || []).forEach(lv => L.push({ text: `${lv.name} ${lv.rate}%`, pair: m(lv.amount) }))
     if (vatOn(tenant)) L.push({ text: `VAT ${tenant?.tax_rate}%${T.incl ? ' (incl.)' : ''}`, pair: m(tax) })
     if (discount > 0) L.push({ text: 'Discount', pair: '-' + m(discount) })
     if (corkage > 0) L.push({ text: `Corkage (BYOB x${byob})`, pair: m(corkage) })
     L.push({ rule: true })
     L.push({ text: 'TOTAL', pair: m(total), bold: true, size: 2 })
+    fxLines(total, tenant).forEach(f => L.push({ text: `≈ ${f.code}`, pair: f.amount.toFixed(2) }))
     if (tipN > 0) L.push({ text: 'Tip', pair: m(tipN) })
     L.push({ text: 'Paid by', pair: PAY_METHODS.find(p => p.k === payMethod)?.label || payMethod })
     L.push({ rule: true })
@@ -484,6 +486,7 @@ export default function BillingPage() {
         <div className="bill-summary">
           <div className="bs-row"><span>{t('pos.subtotal')}</span><span>Rs. {subtotal.toLocaleString()}</span></div>
           <div className="bs-row"><span>{t('pos.service')} ({tenant?.service_charge ?? 10}%)</span><span>Rs. {sc.toFixed(0)}</span></div>
+          {(T.levies || []).map(lv => <div key={lv.name} className="bs-row"><span>{lv.name} ({lv.rate}%)</span><span>Rs. {lv.amount.toFixed(0)}</span></div>)}
           {vatOn(tenant) && <div className="bs-row"><span>{t('pos.vat')} ({tenant?.tax_rate ?? 0}%){T.incl ? ' ' + t('pos.incl') : ''}</span><span>Rs. {tax.toFixed(0)}</span></div>}
           <div className="bs-row">
             <span>{t('pos.discount')}</span>
@@ -501,6 +504,9 @@ export default function BillingPage() {
           )}
           <div className="bs-divider" />
           <div className="bs-row bs-total"><span>{t('pos.total')}</span><span>Rs. {total.toFixed(0)}</span></div>
+          {fxLines(total, tenant).length > 0 && (
+            <div className="bs-fx">{fxLines(total, tenant).map(f => <span key={f.code}>≈ {f.code} {f.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>)}</div>
+          )}
 
           <div className="bs-row">
             <span>{t('pos.tip')}</span>

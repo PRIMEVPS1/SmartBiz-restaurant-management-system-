@@ -11,7 +11,7 @@ import { localGetAll, localPut } from '../lib/offlineDB'
 import { useStore } from '../store/useStore'
 import { isOnline } from '../lib/supabase'
 import toast from 'react-hot-toast'
-import { ChefHat, Wine, LayoutGrid, Maximize2, Monitor, RefreshCw, Check, Play, Undo2, BellRing, Clock, CircleCheck, Circle } from 'lucide-react'
+import { ChefHat, Wine, LayoutGrid, Maximize2, Monitor, RefreshCw, Check, Play, Undo2, BellRing, Clock, CircleCheck, Circle, Eye } from 'lucide-react'
 import { useI18n } from '../lib/i18n'
 import './KitchenPage.css'
 
@@ -169,7 +169,11 @@ export default function KitchenPage() {
   const act = station === 'all' ? updateOrderStatus : stationAction
   const isActive = t => ['pending', 'confirmed', 'preparing'].includes(t.vstatus)
   const filtered = filter === 'active' ? view.filter(isActive) : filter === 'ready' ? view.filter(t => t.vstatus === 'ready') : view
-  const urgency = t => { const m = Math.floor((Date.now() - new Date(t.created_at)) / 60000); return m >= 20 ? 'urgent' : m >= 10 ? 'mid' : 'new' }
+  const warnMin   = Number(tenant?.kds_warn_min)   || 10
+  const urgentMin = Number(tenant?.kds_urgent_min) || 20
+  const urgency = t => { const m = Math.floor((Date.now() - new Date(t.created_at)) / 60000); return m >= urgentMin ? 'urgent' : m >= warnMin ? 'mid' : 'new' }
+  // Kitchen / Bar screens without a touch screen: view only — the cashier moves the order on (Orders page / 🍽 panel)
+  const readOnly = (station === 'kitchen' && tenant?.kds_kitchen_touch === false) || (station === 'bar' && tenant?.kds_bar_touch === false)
   const elapsed = ts => { const m = Math.floor((Date.now() - new Date(ts)) / 60000); return m < 1 ? t('kd.justNow') : `${m}m` }
   const setStation = s => setParams(p => { const n = new URLSearchParams(p); if (s === 'all') n.delete('station'); else n.set('station', s); return n }, { replace: true })
   const fullscreen = () => { try { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen() } catch { /* ignore */ } }
@@ -194,6 +198,7 @@ export default function KitchenPage() {
       </div>
 
       <div className="kds-body">
+        {readOnly && <div className="kds-viewonly"><Eye size={16} /> {t('kd.viewOnly')}</div>}
         <div className="kds-filters">
           {!display && (
             <div className="kds-seg">
@@ -211,7 +216,7 @@ export default function KitchenPage() {
               <button key={f.k} className={`kds-tab kt2-${f.k} ${filter === f.k ? 'active' : ''}`} onClick={() => setFilter(f.k)}>{f.l} <b>{f.n}</b></button>
             ))}
           </div>
-          {filter === 'ready' && filtered.length > 0 && (
+          {!readOnly && filter === 'ready' && filtered.length > 0 && (
             <button className="btn btn-primary kds-clear"
               onClick={async () => { if (window.confirm(t('kd.confirmClear'))) { for (const x of filtered) await act(x, 'served') } }}><Check size={16} /> {t('kd.clearAll')}</button>
           )}
@@ -228,7 +233,7 @@ export default function KitchenPage() {
             : <div className="kds-grid">
                 {filtered.map(ticket => (
                   <KDSTicket key={ticket.id} ticket={ticket} urgency={urgency(ticket)} elapsed={elapsed(ticket.created_at)}
-                    onStatus={act} onItemStatus={updateItemStatus} stationMode={station !== 'all'} />
+                    onStatus={act} onItemStatus={updateItemStatus} stationMode={station !== 'all'} readOnly={readOnly} />
                 ))}
               </div>}
       </div>
@@ -238,7 +243,7 @@ export default function KitchenPage() {
   )
 }
 
-function KDSTicket({ ticket, urgency, elapsed, onStatus, onItemStatus, stationMode }) {
+function KDSTicket({ ticket, urgency, elapsed, onStatus, onItemStatus, stationMode, readOnly }) {
   const { t } = useI18n()
   const tableNum = ticket.restaurant_tables?.number || (ticket.room_id ? t('kd.room') : t('kd.takeaway'))
   const status = ticket.vstatus
@@ -267,14 +272,16 @@ function KDSTicket({ ticket, urgency, elapsed, onStatus, onItemStatus, stationMo
               <div className="ki-name">{item.name}</div>
               {item.notes && <div className="ki-note">⚠ {item.notes}</div>}
             </div>
-            <button className={`ki-check ${item.status === 'ready' ? 'done' : ''}`} aria-label={t('kd.done')}
-              onClick={() => onItemStatus(item, item.status === 'ready' ? 'preparing' : 'ready')}>
-              {item.status === 'ready' ? <CircleCheck size={26} /> : <Circle size={26} />}
-            </button>
+            {readOnly
+              ? <span className={`ki-check ro ${item.status === 'ready' ? 'done' : ''}`}>{item.status === 'ready' ? <CircleCheck size={26} /> : null}</span>
+              : <button className={`ki-check ${item.status === 'ready' ? 'done' : ''}`} aria-label={t('kd.done')}
+                  onClick={() => onItemStatus(item, item.status === 'ready' ? 'preparing' : 'ready')}>
+                  {item.status === 'ready' ? <CircleCheck size={26} /> : <Circle size={26} />}
+                </button>}
           </div>
         ))}
       </div>
-      <div className="kds-foot">
+      {!readOnly && <div className="kds-foot">
         {waiting && (
           <button className="kds-btn kb-start" onClick={() => onStatus(ticket, 'preparing')}><Play size={18} /> {t('kd.start')}</button>
         )}
@@ -287,7 +294,7 @@ function KDSTicket({ ticket, urgency, elapsed, onStatus, onItemStatus, stationMo
         {status === 'ready' && (
           <button className="kds-btn kb-served" onClick={() => onStatus(ticket, 'served')}><BellRing size={18} /> {stationMode ? t('kd.doneClear') : t('kd.markServed')}</button>
         )}
-      </div>
+      </div>}
     </div>
   )
 }

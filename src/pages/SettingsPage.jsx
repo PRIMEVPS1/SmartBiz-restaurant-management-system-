@@ -1,60 +1,129 @@
-// src/pages/SettingsPage.jsx
-import { useEffect, useState } from 'react'
+// src/pages/SettingsPage.jsx — settings for any size of business (EN / සිං / த)
+import { useEffect, useMemo, useState } from 'react'
+import { Building2, Sparkles, Receipt, Globe, ChefHat, ShieldCheck, Gem, Info, Plus, Trash2, Check, Upload, Store, Wine, Hotel, Crown } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useStore } from '../store/useStore'
 import toast from 'react-hot-toast'
 import './SettingsPage.css'
 import { INV_MODES } from '../lib/inventoryEngine'
+import { calcTotals, fxLines } from '../lib/pricing'
+import { useI18n } from '../lib/i18n'
 
-const CURRENCIES = ['LKR','USD','EUR','GBP','INR']
+const CURRENCIES = ['LKR', 'USD', 'EUR', 'GBP', 'INR']
+const FX_CHOICES = ['USD', 'EUR', 'GBP', 'AUD', 'INR', 'CNY', 'RUB', 'JPY', 'AED']
+const SECTIONS = [
+  { id: 'business', Icon: Building2,  tk: 'st.sec.business' },
+  { id: 'quick',    Icon: Sparkles,   tk: 'st.sec.quick' },
+  { id: 'billing',  Icon: Receipt,    tk: 'st.sec.billing' },
+  { id: 'tourist',  Icon: Globe,      tk: 'st.sec.tourist' },
+  { id: 'kitchen',  Icon: ChefHat,    tk: 'st.sec.kitchen' },
+  { id: 'security', Icon: ShieldCheck, tk: 'st.sec.security' },
+  { id: 'plan',     Icon: Gem,        tk: 'st.sec.plan' },
+  { id: 'about',    Icon: Info,       tk: 'st.sec.about' },
+]
+// Starting points — they only fill the form; nothing is saved until the owner presses Save.
+const PRESETS = [
+  { id: 'small',  Icon: Store,  vals: { order_accept_mode: 'auto',    inventory_mode: 'simple', kds_kitchen_touch: true, kds_bar_touch: true, kds_warn_min: 10, kds_urgent_min: 20, idle_logout_minutes: 15 }, cur: [] },
+  { id: 'rb',     Icon: Wine,   vals: { order_accept_mode: 'cashier', inventory_mode: 'recipe', kds_kitchen_touch: true, kds_bar_touch: true, kds_warn_min: 10, kds_urgent_min: 20, idle_logout_minutes: 15 }, cur: [] },
+  { id: 'hotel',  Icon: Hotel,  vals: { order_accept_mode: 'cashier', inventory_mode: 'issue',  kds_kitchen_touch: true, kds_bar_touch: true, kds_warn_min: 10, kds_urgent_min: 20, idle_logout_minutes: 10 }, cur: ['USD', 'EUR', 'GBP'] },
+  { id: 'luxury', Icon: Crown,  vals: { order_accept_mode: 'cashier', inventory_mode: 'issue',  kds_kitchen_touch: true, kds_bar_touch: true, kds_warn_min: 8,  kds_urgent_min: 15, idle_logout_minutes: 5 },  cur: ['USD', 'EUR', 'GBP', 'AUD', 'INR'] },
+]
+const BLANK = {
+  name: '', slug: '', address: '', phone: '', email: '',
+  currency: 'LKR', service_charge: 10, tax_rate: 8,
+  corkage_fee: 0, receipt_width: 80, receipt_footer: '',
+  vat_enabled: false, vat_number: '', prices_include_vat: false, inventory_mode: 'simple', pay_qr_url: '',
+  order_accept_mode: 'auto', idle_logout_minutes: 15,
+  kds_kitchen_touch: true, kds_bar_touch: true, kds_warn_min: 10, kds_urgent_min: 20,
+  business_type: 'restaurant', display_currencies: [], extra_levies: [],
+}
+const fromTenant = tn => ({
+  ...BLANK,
+  name: tn.name || '', slug: tn.slug || '', address: tn.address || '', phone: tn.phone || '', email: tn.email || '',
+  currency: tn.currency || 'LKR', service_charge: tn.service_charge ?? 10, tax_rate: tn.tax_rate ?? 8,
+  corkage_fee: tn.corkage_fee ?? 0, receipt_width: tn.receipt_width || 80, receipt_footer: tn.receipt_footer || '',
+  vat_enabled: !!tn.vat_enabled, vat_number: tn.vat_number || '', prices_include_vat: !!tn.prices_include_vat,
+  inventory_mode: tn.inventory_mode || 'simple', pay_qr_url: tn.pay_qr_url || '',
+  order_accept_mode: tn.order_accept_mode || 'auto', idle_logout_minutes: tn.idle_logout_minutes ?? 15,
+  kds_kitchen_touch: tn.kds_kitchen_touch !== false, kds_bar_touch: tn.kds_bar_touch !== false,
+  kds_warn_min: tn.kds_warn_min ?? 10, kds_urgent_min: tn.kds_urgent_min ?? 20,
+  business_type: tn.business_type || 'restaurant',
+  display_currencies: Array.isArray(tn.display_currencies) ? tn.display_currencies.map(c => ({ code: c.code, rate: c.rate })) : [],
+  extra_levies: Array.isArray(tn.extra_levies) ? tn.extra_levies.map(l => ({ name: l.name, rate: l.rate, compound: l.compound !== false })) : [],
+})
+
+function Field({ label, hint, children }) {
+  return (
+    <div className="mn-field">
+      {label && <label>{label}</label>}
+      {children}
+      {hint && <div className="st-hint">{hint}</div>}
+    </div>
+  )
+}
+function Switch({ checked, onChange, disabled, label }) {
+  return (
+    <button type="button" className={`st-switch ${checked ? 'on' : ''}`} onClick={() => !disabled && onChange(!checked)} disabled={disabled} role="switch" aria-checked={checked}>
+      <span className="st-knob" /><span className="st-switch-label">{label}</span>
+    </button>
+  )
+}
 
 export default function SettingsPage() {
   const { tenant, setTenant, staff } = useStore()
-  const [tab, setTab] = useState('general')
-  const [form, setForm] = useState({
-    name:'', slug:'', address:'', phone:'', email:'',
-    currency:'LKR', service_charge:10, tax_rate:8,
-    corkage_fee:0, receipt_width:80, receipt_footer:'',
-    vat_enabled:false, vat_number:'', prices_include_vat:false, inventory_mode:'simple', pay_qr_url:'', order_accept_mode:'auto', idle_logout_minutes:15,
-  })
+  const { t } = useI18n()
+  const [tab, setTab] = useState('business')
+  const [form, setForm] = useState(BLANK)
+  const [initial, setInitial] = useState(JSON.stringify(BLANK))
   const [uploading, setUploading] = useState(false)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (tenant) {
-      setForm({
-        name: tenant.name||'', slug: tenant.slug||'', address: tenant.address||'',
-        phone: tenant.phone||'', email: tenant.email||'',
-        currency: tenant.currency||'LKR', service_charge: tenant.service_charge ?? 10,
-        tax_rate: tenant.tax_rate ?? 8,
-        corkage_fee: tenant.corkage_fee ?? 0, receipt_width: tenant.receipt_width || 80,
-        receipt_footer: tenant.receipt_footer || '',
-        vat_enabled: !!tenant.vat_enabled, vat_number: tenant.vat_number || '', prices_include_vat: !!tenant.prices_include_vat,
-        inventory_mode: tenant.inventory_mode || 'simple', pay_qr_url: tenant.pay_qr_url || '',
-        order_accept_mode: tenant.order_accept_mode || 'auto',
-        idle_logout_minutes: tenant.idle_logout_minutes ?? 15,
-      })
-    }
+    if (tenant) { const f = fromTenant(tenant); setForm(f); setInitial(JSON.stringify(f)) }
   }, [tenant])
 
+  const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
+  const isOwner = staff?.role === 'owner' || staff?.role === 'manager'
+  const dirty = JSON.stringify(form) !== initial
+
+  function applyPreset(p) {
+    setForm(f => {
+      const have = new Set(f.display_currencies.map(c => c.code))
+      const extra = p.cur.filter(c => !have.has(c)).map(c => ({ code: c, rate: '' }))
+      return { ...f, ...p.vals, business_type: p.id, display_currencies: [...f.display_currencies, ...extra] }
+    })
+    toast.success(t('st.applied'))
+  }
+
   async function save() {
-    if (!form.name.trim()) { toast.error('Business name required'); return }
+    if (!form.name.trim()) { toast.error(t('st.nameReq')); return }
     setSaving(true)
     try {
-      const payload = { ...form, service_charge:Number(form.service_charge), tax_rate:Number(form.tax_rate),
-        corkage_fee:Number(form.corkage_fee||0), receipt_width:Number(form.receipt_width) }
-      let { data, error } = await supabase.from('tenants').update(payload).eq('id', tenant.id).select().single()
-      if (error && /vat_enabled|vat_number|prices_include_vat|inventory_mode|pay_qr_url|order_accept_mode|idle_logout_minutes/.test(error.message || '')) {
-        // SQL patch 10 not run yet → save the old settings only
-        const { vat_enabled, vat_number, prices_include_vat, inventory_mode, pay_qr_url, order_accept_mode, idle_logout_minutes, ...old } = payload
-        ;({ data, error } = await supabase.from('tenants').update(old).eq('id', tenant.id).select().single())
-        if (!error) toast('Saved. Run supabase/10_kot_vat_inventory_payments.sql to enable VAT / inventory / payment options', { icon: 'ℹ️', duration: 6000 })
+      const cleanCur = form.display_currencies.filter(c => c.code).map(c => ({ code: String(c.code).toUpperCase(), rate: Number(c.rate) || 0 }))
+      const cleanLev = form.extra_levies.filter(l => String(l.name).trim()).map(l => ({ name: String(l.name).trim(), rate: Number(l.rate) || 0, compound: l.compound !== false }))
+      const payload = {
+        ...form,
+        service_charge: Number(form.service_charge), tax_rate: Number(form.tax_rate),
+        corkage_fee: Number(form.corkage_fee || 0), receipt_width: Number(form.receipt_width),
+        kds_warn_min: Number(form.kds_warn_min) || 10, kds_urgent_min: Number(form.kds_urgent_min) || 20,
+        display_currencies: cleanCur, extra_levies: cleanLev,
+      }
+      if (JSON.stringify(cleanCur) !== JSON.stringify(fromTenant(tenant).display_currencies.map(c => ({ code: c.code, rate: Number(c.rate) || 0 })))) payload.currencies_updated_at = new Date().toISOString()
+      // columns that do not exist yet (SQL patch not run) are dropped one by one so the rest still saves
+      const dropped = []
+      let data = null, error = null
+      for (let i = 0; i < 14; i++) {
+        ;({ data, error } = await supabase.from('tenants').update(payload).eq('id', tenant.id).select().single())
+        const m = error && (/'([a-z_0-9]+)' column/i.exec(error.message || '') || /column "?([a-z_0-9]+)"? of relation/i.exec(error.message || ''))
+        if (m && m[1] in payload) { dropped.push(m[1]); delete payload[m[1]]; continue }
+        break
       }
       if (error) throw error
       setTenant(data)
-      toast.success('Settings saved!')
-    } catch(e) { toast.error(e.message) }
-    finally    { setSaving(false) }
+      if (dropped.length) toast(`${t('st.sqlNote')} ${dropped.join(', ')}`, { icon: 'ℹ️', duration: 8000 })
+      else toast.success(t('st.saved'))
+    } catch (e) { toast.error(e.message) }
+    finally { setSaving(false) }
   }
 
   async function uploadLogo(e) {
@@ -108,208 +177,289 @@ export default function SettingsPage() {
     } catch (err) { toast.error(/pay_qr_url/.test(err.message || '') ? 'Run supabase/10_kot_vat_inventory_payments.sql first' : (err.message || 'Upload failed')) }
   }
 
-  const isOwner = staff?.role === 'owner' || staff?.role === 'manager'
+
+  // live bill preview with the REAL billing engine
+  const previewTenant = useMemo(() => ({
+    service_charge: Number(form.service_charge) || 0, tax_rate: Number(form.tax_rate) || 0,
+    vat_enabled: form.vat_enabled, prices_include_vat: form.prices_include_vat,
+    extra_levies: form.extra_levies.map(l => ({ name: l.name || '…', rate: Number(l.rate) || 0, compound: l.compound !== false })),
+    display_currencies: form.display_currencies.map(c => ({ code: c.code, rate: Number(c.rate) || 0 })),
+  }), [form])
+  const pv = calcTotals({ items: [{ price: 1000, quantity: 1 }], tenant: previewTenant })
+  const pvFx = fxLines(pv.total, previewTenant)
+  const money = v => 'Rs. ' + v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+  const dis = !isOwner
+  const addCurrency = code => { if (!form.display_currencies.some(c => c.code === code)) set('display_currencies', [...form.display_currencies, { code, rate: '' }]) }
+  const setCur = (i, rate) => set('display_currencies', form.display_currencies.map((c, k) => k === i ? { ...c, rate } : c))
+  const delCur = i => set('display_currencies', form.display_currencies.filter((_, k) => k !== i))
+  const addLevy = (name = '') => set('extra_levies', [...form.extra_levies, { name, rate: '', compound: true }])
+  const setLevy = (i, patch) => set('extra_levies', form.extra_levies.map((l, k) => k === i ? { ...l, ...patch } : l))
+  const delLevy = i => set('extra_levies', form.extra_levies.filter((_, k) => k !== i))
 
   return (
     <div className="page-wrap">
-      <div className="topbar"><div className="topbar-title">Settings</div></div>
+      <div className="topbar"><div className="topbar-title">{t('st.title')}</div></div>
 
-      <div className="set-tabs">
-        {[
-          {id:'general', label:'🏢 General'},
-          {id:'billing', label:'💵 Tax & Billing'},
-          {id:'plan',    label:'💎 Plan'},
-          {id:'about',   label:'ℹ️ About'},
-        ].map(t => (
-          <button key={t.id} className={`set-tab ${tab===t.id?'active':''}`} onClick={()=>setTab(t.id)}>{t.label}</button>
-        ))}
-      </div>
+      <div className="st-layout">
+        <nav className="st-nav">
+          {SECTIONS.map(s => (
+            <button key={s.id} className={`st-nav-item ${tab === s.id ? 'active' : ''}`} onClick={() => setTab(s.id)}>
+              <s.Icon size={18} /> <span>{t(s.tk)}</span>
+            </button>
+          ))}
+        </nav>
 
-      <div className="set-body">
-        {tab === 'general' && (
-          <div className="card" style={{maxWidth:560}}>
-            <div className="card-head"><div className="card-title">Business Information</div></div>
-            <div className="card-body">
-              <div className="mn-field">
-                <label>Logo (printed on bills)</label>
-                <div style={{display:'flex',alignItems:'center',gap:12}}>
-                  {tenant?.logo_url
-                    ? <img src={tenant.logo_url} alt="logo" style={{width:64,height:64,objectFit:'contain',background:'#fff',borderRadius:10}} />
-                    : <div style={{width:64,height:64,borderRadius:10,background:'var(--s3)',display:'flex',alignItems:'center',justifyContent:'center',color:'var(--t3)',fontSize:11}}>No logo</div>}
-                  {isOwner && <label className="btn" style={{cursor:'pointer'}}>
-                    {uploading ? 'Uploading...' : '📷 Upload logo'}
-                    <input type="file" accept="image/*" onChange={uploadLogo} disabled={uploading} style={{display:'none'}} />
-                  </label>}
+        <div className="st-content">
+          {dis && tab !== 'plan' && tab !== 'about' && <div className="set-readonly-note">⚠️ {t('st.ownerOnly')}</div>}
+
+          {tab === 'business' && (
+            <div className="card st-card">
+              <div className="card-head"><div className="card-title">{t('st.sec.business')}</div></div>
+              <div className="card-body">
+                <Field label={t('st.logo')}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    {tenant?.logo_url
+                      ? <img src={tenant.logo_url} alt="logo" style={{ width: 64, height: 64, objectFit: 'contain', background: '#fff', borderRadius: 10 }} />
+                      : <div style={{ width: 64, height: 64, borderRadius: 10, background: 'var(--s3)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--t3)', fontSize: 11 }}>{t('st.noLogo')}</div>}
+                    {isOwner && <label className="btn" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <Upload size={16} /> {uploading ? t('st.uploading') : t('st.upload')}
+                      <input type="file" accept="image/*" onChange={uploadLogo} disabled={uploading} style={{ display: 'none' }} />
+                    </label>}
+                  </div>
+                </Field>
+                <Field label={t('st.name') + ' *'}><input className="mn-input" value={form.name} onChange={e => set('name', e.target.value)} disabled={dis} /></Field>
+                <Field label={t('st.slug')}><input className="mn-input" value={form.slug} disabled /></Field>
+                <Field label={t('st.address')}><textarea className="mn-input mn-textarea" rows={2} value={form.address} onChange={e => set('address', e.target.value)} disabled={dis} /></Field>
+                <div className="mn-field-row">
+                  <Field label={t('st.phone')}><input className="mn-input" value={form.phone} onChange={e => set('phone', e.target.value)} disabled={dis} /></Field>
+                  <Field label={t('st.email')}><input className="mn-input" type="email" value={form.email} onChange={e => set('email', e.target.value)} disabled={dis} /></Field>
                 </div>
               </div>
-              <div className="mn-field">
-                <label>Business Name *</label>
-                <input className="mn-input" value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} disabled={!isOwner} />
-              </div>
-              <div className="mn-field">
-                <label>Slug (login identifier)</label>
-                <input className="mn-input" value={form.slug} disabled />
-              </div>
-              <div className="mn-field">
-                <label>Address</label>
-                <textarea className="mn-input mn-textarea" rows={2} value={form.address} onChange={e=>setForm(f=>({...f,address:e.target.value}))} disabled={!isOwner} />
-              </div>
-              <div className="mn-field-row">
-                <div className="mn-field"><label>Phone</label><input className="mn-input" value={form.phone} onChange={e=>setForm(f=>({...f,phone:e.target.value}))} disabled={!isOwner} /></div>
-                <div className="mn-field"><label>Email</label><input className="mn-input" type="email" value={form.email} onChange={e=>setForm(f=>({...f,email:e.target.value}))} disabled={!isOwner} /></div>
-              </div>
-              {isOwner && <button className="btn btn-primary" onClick={save} disabled={saving} style={{marginTop:8}}>{saving?'Saving...':'Save Changes'}</button>}
-              {!isOwner && <div className="set-readonly-note">⚠️ Only owners can edit business settings</div>}
             </div>
-          </div>
-        )}
+          )}
 
-        {tab === 'billing' && (
-          <div className="card" style={{maxWidth:560}}>
-            <div className="card-head"><div className="card-title">Tax & Billing Configuration</div></div>
-            <div className="card-body">
-              <div className="mn-field">
-                <label>Currency</label>
-                <select className="mn-input" value={form.currency} onChange={e=>setForm(f=>({...f,currency:e.target.value}))} disabled={!isOwner}>
-                  {CURRENCIES.map(c=><option key={c} value={c}>{c}</option>)}
-                </select>
-              </div>
-              <div className="mn-field-row">
-                <div className="mn-field">
-                  <label>Service Charge (%)</label>
-                  <input className="mn-input" type="number" min="0" max="100" step="0.5" value={form.service_charge} onChange={e=>setForm(f=>({...f,service_charge:e.target.value}))} disabled={!isOwner} />
+          {tab === 'quick' && (
+            <div className="card st-card">
+              <div className="card-head"><div className="card-title">{t('st.quickTitle')}</div></div>
+              <div className="card-body">
+                <div className="st-hint" style={{ marginBottom: 14 }}>{t('st.quickSub')}</div>
+                <div className="st-presets">
+                  {PRESETS.map(p => (
+                    <div key={p.id} className={`st-preset ${form.business_type === p.id ? 'on' : ''}`}>
+                      <div className="stp-ico"><p.Icon size={22} /></div>
+                      <div className="stp-name">{t('st.p.' + p.id)} {form.business_type === p.id && <span className="stp-cur">{t('st.current')}</span>}</div>
+                      <div className="stp-desc">{t('st.p.' + p.id + '.d')}</div>
+                      <button className="btn" disabled={dis} onClick={() => applyPreset(p)}><Check size={15} /> {t('st.apply')}</button>
+                    </div>
+                  ))}
                 </div>
-                <div className="mn-field">
-                  <label>VAT / Tax</label>
-                  <select className="mn-input" value={form.vat_enabled ? 'on' : 'off'} onChange={e=>setForm(f=>({...f,vat_enabled:e.target.value==='on'}))} disabled={!isOwner}>
-                    <option value="off">No VAT (not registered)</option>
-                    <option value="on">VAT registered</option>
+              </div>
+            </div>
+          )}
+
+          {tab === 'billing' && (<>
+            <div className="card st-card">
+              <div className="card-head"><div className="card-title">{t('st.sec.billing')}</div></div>
+              <div className="card-body">
+                <div className="mn-field-row">
+                  <Field label={t('st.currency')}>
+                    <select className="mn-input" value={form.currency} onChange={e => set('currency', e.target.value)} disabled={dis}>{CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}</select>
+                  </Field>
+                  <Field label={t('st.sc')}>
+                    <input className="mn-input" type="number" min="0" max="100" step="0.5" value={form.service_charge} onChange={e => set('service_charge', e.target.value)} disabled={dis} />
+                  </Field>
+                </div>
+                <Field label={t('st.vat')}>
+                  <select className="mn-input" value={form.vat_enabled ? 'on' : 'off'} onChange={e => set('vat_enabled', e.target.value === 'on')} disabled={dis}>
+                    <option value="off">{t('st.vatOff')}</option><option value="on">{t('st.vatOn')}</option>
                   </select>
-                </div>
-              </div>
-              {form.vat_enabled && (
-                <>
+                </Field>
+                {form.vat_enabled && (<>
                   <div className="mn-field-row">
-                    <div className="mn-field">
-                      <label>VAT rate (%)</label>
-                      <input className="mn-input" type="number" min="0" max="100" step="0.5" value={form.tax_rate} onChange={e=>setForm(f=>({...f,tax_rate:e.target.value}))} disabled={!isOwner} />
-                    </div>
-                    <div className="mn-field">
-                      <label>VAT registration no. (TIN)</label>
-                      <input className="mn-input" value={form.vat_number} onChange={e=>setForm(f=>({...f,vat_number:e.target.value}))} disabled={!isOwner} placeholder="printed on the receipt" />
-                    </div>
+                    <Field label={t('st.vatRate')}><input className="mn-input" type="number" min="0" max="100" step="0.5" value={form.tax_rate} onChange={e => set('tax_rate', e.target.value)} disabled={dis} /></Field>
+                    <Field label={t('st.vatNo')}><input className="mn-input" value={form.vat_number} onChange={e => set('vat_number', e.target.value)} disabled={dis} placeholder={t('st.vatNoPh')} /></Field>
                   </div>
-                  <div className="mn-field">
-                    <label>Menu prices</label>
-                    <select className="mn-input" value={form.prices_include_vat ? 'incl' : 'excl'} onChange={e=>setForm(f=>({...f,prices_include_vat:e.target.value==='incl'}))} disabled={!isOwner}>
-                      <option value="excl">VAT is added on top of the menu price</option>
-                      <option value="incl">Menu prices already include VAT</option>
+                  <Field label={t('st.prices')}>
+                    <select className="mn-input" value={form.prices_include_vat ? 'incl' : 'excl'} onChange={e => set('prices_include_vat', e.target.value === 'incl')} disabled={dis}>
+                      <option value="excl">{t('st.exclVat')}</option><option value="incl">{t('st.inclVat')}</option>
                     </select>
+                  </Field>
+                </>)}
+
+                <div className="st-sub">{t('st.levies')}</div>
+                <div className="st-hint" style={{ marginBottom: 10 }}>{t('st.leviesSub')}</div>
+                {form.extra_levies.length === 0 && <div className="st-empty">{t('st.noLevies')}</div>}
+                {form.extra_levies.map((l, i) => (
+                  <div key={i} className="st-levy">
+                    <input className="mn-input" placeholder={t('st.levyName')} value={l.name} onChange={e => setLevy(i, { name: e.target.value })} disabled={dis} />
+                    <input className="mn-input st-rate" type="number" min="0" step="0.1" placeholder={t('st.levyRate')} value={l.rate} onChange={e => setLevy(i, { rate: e.target.value })} disabled={dis} />
+                    <Switch checked={l.compound !== false} onChange={v => setLevy(i, { compound: v })} disabled={dis} label={t('st.compound')} />
+                    {!dis && <button className="st-del" onClick={() => delLevy(i)} aria-label={t('st.remove')}><Trash2 size={16} /></button>}
                   </div>
-                </>
-              )}
-              <div className="mn-field-row">
-                <div className="mn-field">
-                  <label>BYOB corkage fee (per bottle)</label>
-                  <input className="mn-input" type="number" min="0" step="1" value={form.corkage_fee} onChange={e=>setForm(f=>({...f,corkage_fee:e.target.value}))} disabled={!isOwner} />
+                ))}
+                {form.extra_levies.some(l => l.compound !== false) && <div className="st-hint">{t('st.compound')}: {t('st.compoundHint')}</div>}
+                {!dis && (
+                  <div className="st-chips">
+                    <button className="st-chip" onClick={() => addLevy('')}><Plus size={14} /> {t('st.addLevy')}</button>
+                    <button className="st-chip" onClick={() => addLevy('TDL')}>+ TDL</button>
+                    <button className="st-chip" onClick={() => addLevy('SSCL')}>+ SSCL</button>
+                  </div>
+                )}
+
+                <div className="st-sub">{t('st.sec.billing')} · {t('st.footer')}</div>
+                <div className="mn-field-row">
+                  <Field label={t('st.corkage')}><input className="mn-input" type="number" min="0" step="1" value={form.corkage_fee} onChange={e => set('corkage_fee', e.target.value)} disabled={dis} /></Field>
+                  <Field label={t('st.paper')}>
+                    <select className="mn-input" value={form.receipt_width} onChange={e => set('receipt_width', e.target.value)} disabled={dis}><option value={58}>58 mm</option><option value={80}>80 mm</option></select>
+                  </Field>
                 </div>
-                <div className="mn-field">
-                  <label>Receipt paper width</label>
-                  <select className="mn-input" value={form.receipt_width} onChange={e=>setForm(f=>({...f,receipt_width:e.target.value}))} disabled={!isOwner}>
-                    <option value={58}>58 mm</option><option value={80}>80 mm</option>
-                  </select>
+                <Field label={t('st.footer')}><input className="mn-input" placeholder={t('st.footerPh')} value={form.receipt_footer} onChange={e => set('receipt_footer', e.target.value)} disabled={dis} /></Field>
+                <Field label={'📱 ' + t('st.payQr')} hint={t('st.payQrSub')}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    {form.pay_qr_url && <img src={form.pay_qr_url} alt="" style={{ width: 84, height: 84, objectFit: 'contain', background: '#fff', borderRadius: 8 }} />}
+                    {isOwner && <label className="btn" style={{ cursor: 'pointer' }}>📷 {form.pay_qr_url ? t('st.change') : t('st.uploadQr')}<input type="file" accept="image/*" style={{ display: 'none' }} onChange={uploadPayQr} /></label>}
+                  </div>
+                </Field>
+              </div>
+            </div>
+
+            <div className="card st-card">
+              <div className="card-head"><div className="card-title">{t('st.preview')}</div></div>
+              <div className="card-body">
+                <div className="set-preview" style={{ margin: 0 }}>
+                  <div className="set-preview-row"><span>{t('st.pvSub')}</span><span>{money(pv.subtotal)}</span></div>
+                  {pv.sc > 0 && <div className="set-preview-row"><span>{t('st.pvService')} ({pv.scRate}%)</span><span>{money(pv.sc)}</span></div>}
+                  {pv.levies.map((l, i) => <div key={i} className="set-preview-row"><span>{l.name} ({l.rate}%)</span><span>{money(l.amount)}</span></div>)}
+                  {form.vat_enabled && <div className="set-preview-row"><span>{t('st.pvVat')} ({pv.taxRate}%){pv.incl ? ' incl.' : ''}</span><span>{money(pv.tax)}</span></div>}
+                  <div className="set-preview-row total"><span>{t('st.pvTotal')}</span><span>{money(pv.total)}</span></div>
+                  {pvFx.map(f => <div key={f.code} className="set-preview-row"><span>≈ {f.code}</span><span>{f.amount.toFixed(2)}</span></div>)}
                 </div>
               </div>
-              <div className="mn-field">
-                <label>Receipt footer message</label>
-                <input className="mn-input" placeholder="Thank you! Come again." value={form.receipt_footer} onChange={e=>setForm(f=>({...f,receipt_footer:e.target.value}))} disabled={!isOwner} />
+            </div>
+          </>)}
+
+          {tab === 'tourist' && (
+            <div className="card st-card">
+              <div className="card-head"><div className="card-title">{t('st.touristTitle')}</div></div>
+              <div className="card-body">
+                <div className="st-hint" style={{ marginBottom: 12 }}>{t('st.touristSub')}</div>
+                {form.display_currencies.length === 0 && <div className="st-empty">{t('st.noCur')}</div>}
+                {form.display_currencies.map((c, i) => (
+                  <div key={c.code} className="st-cur">
+                    <div className="st-cur-code">{c.code}</div>
+                    <div className="st-cur-eq">1 {c.code} =</div>
+                    <input className="mn-input st-rate" type="number" min="0" step="0.01" placeholder={t('st.rate')} value={c.rate} onChange={e => setCur(i, e.target.value)} disabled={dis} />
+                    <div className="st-cur-eq">Rs.</div>
+                    {!dis && <button className="st-del" onClick={() => delCur(i)} aria-label={t('st.remove')}><Trash2 size={16} /></button>}
+                  </div>
+                ))}
+                {form.display_currencies.some(c => !(Number(c.rate) > 0)) && <div className="st-hint warn">{t('st.rateMissing')}</div>}
+                {!dis && (
+                  <div className="st-chips">
+                    {FX_CHOICES.filter(c => !form.display_currencies.some(x => x.code === c)).map(c => (
+                      <button key={c} className="st-chip" onClick={() => addCurrency(c)}><Plus size={14} /> {c}</button>
+                    ))}
+                  </div>
+                )}
+                {tenant?.currencies_updated_at && <div className="st-hint" style={{ marginTop: 12 }}>{t('st.rateUpdated')}: {new Date(tenant.currencies_updated_at).toLocaleString()}</div>}
               </div>
-              <div className="mn-field">
-                <label>🔒 Auto logout when nobody uses the screen</label>
-                <select className="mn-input" value={form.idle_logout_minutes} onChange={e=>setForm(f=>({...f,idle_logout_minutes:Number(e.target.value)}))} disabled={!isOwner}>
-                  <option value={5}>After 5 minutes</option><option value={10}>After 10 minutes</option><option value={15}>After 15 minutes</option>
-                  <option value={30}>After 30 minutes</option><option value={60}>After 1 hour</option><option value={0}>Never</option>
+            </div>
+          )}
+
+          {tab === 'kitchen' && (<>
+            <div className="card st-card">
+              <div className="card-head"><div className="card-title">{t('st.accept')}</div></div>
+              <div className="card-body">
+                <select className="mn-input" value={form.order_accept_mode} onChange={e => set('order_accept_mode', e.target.value)} disabled={dis}>
+                  <option value="auto">{t('st.acceptAuto')}</option><option value="cashier">{t('st.acceptCashier')}</option>
                 </select>
-                <div style={{fontSize:12,color:'var(--t2)',marginTop:4}}>Closing the browser / app always logs out. Kitchen / Bar display windows and the Print Station are never auto-logged-out.</div>
+                <div className="st-hint" style={{ marginTop: 8 }}>{t('st.acceptHint')}</div>
               </div>
-              <div className="mn-field">
-                <label>🔔 Order acceptance (waiter orders + QR menu orders)</label>
-                <select className="mn-input" value={form.order_accept_mode} onChange={e=>setForm(f=>({...f,order_accept_mode:e.target.value}))} disabled={!isOwner}>
-                  <option value="auto">Send straight to Kitchen / Bar (no acceptance)</option>
-                  <option value="cashier">Cashier accepts first — then it goes to Kitchen / Bar</option>
-                </select>
-                <div style={{fontSize:12,color:'var(--t2)',marginTop:4}}>
-                  With "Cashier accepts first", every new waiter / QR order appears on the cashier screen with a reminder tone until it is accepted. Orders typed by the cashier, manager or owner are accepted automatically.
+            </div>
+            <div className="card st-card">
+              <div className="card-head"><div className="card-title">{t('st.screens')}</div></div>
+              <div className="card-body">
+                <Switch checked={form.kds_kitchen_touch} onChange={v => set('kds_kitchen_touch', v)} disabled={dis} label={t('st.kTouch')} />
+                <Switch checked={form.kds_bar_touch} onChange={v => set('kds_bar_touch', v)} disabled={dis} label={t('st.bTouch')} />
+                <div className="st-hint" style={{ margin: '10px 0 14px' }}>{t('st.touchHint')}</div>
+                <div className="mn-field-row">
+                  <Field label={t('st.warn')}><input className="mn-input" type="number" min="1" max="120" value={form.kds_warn_min} onChange={e => set('kds_warn_min', e.target.value)} disabled={dis} /></Field>
+                  <Field label={t('st.urgent')}><input className="mn-input" type="number" min="1" max="240" value={form.kds_urgent_min} onChange={e => set('kds_urgent_min', e.target.value)} disabled={dis} /></Field>
                 </div>
               </div>
-              <div className="mn-field">
-                <label>📦 Inventory mode</label>
-                <select className="mn-input" value={form.inventory_mode} onChange={e=>setForm(f=>({...f,inventory_mode:e.target.value}))} disabled={!isOwner}>
+            </div>
+            <div className="card st-card">
+              <div className="card-head"><div className="card-title">📦 {t('st.inv')}</div></div>
+              <div className="card-body">
+                <select className="mn-input" value={form.inventory_mode} onChange={e => set('inventory_mode', e.target.value)} disabled={dis}>
                   {INV_MODES.map(m => <option key={m.k} value={m.k}>{m.label}</option>)}
                 </select>
               </div>
-              <div className="mn-field">
-                <label>📱 Payment QR (LankaQR / wallet) — shown to the customer at payment</label>
-                <div style={{display:'flex',alignItems:'center',gap:12}}>
-                  {form.pay_qr_url && <img src={form.pay_qr_url} alt="" style={{width:84,height:84,objectFit:'contain',background:'#fff',borderRadius:8}} />}
-                  {isOwner && <label className="btn" style={{cursor:'pointer'}}>📷 {form.pay_qr_url ? 'Change' : 'Upload'}<input type="file" accept="image/*" style={{display:'none'}} onChange={uploadPayQr} /></label>}
+            </div>
+          </>)}
+
+          {tab === 'security' && (
+            <div className="card st-card">
+              <div className="card-head"><div className="card-title">🔒 {t('st.idle')}</div></div>
+              <div className="card-body">
+                <select className="mn-input" value={form.idle_logout_minutes} onChange={e => set('idle_logout_minutes', Number(e.target.value))} disabled={dis}>
+                  {[5, 10, 15, 30].map(m => <option key={m} value={m}>{m} {t('st.min')}</option>)}
+                  <option value={60}>{t('st.hour')}</option><option value={0}>{t('st.never')}</option>
+                </select>
+                <div className="st-hint" style={{ marginTop: 8 }}>{t('st.idleHint')}</div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'plan' && (
+            <div className="card st-card">
+              <div className="card-head"><div className="card-title">{t('st.subPlan')}</div></div>
+              <div className="card-body">
+                <div className="set-plan-current">
+                  <div><div className="set-plan-label">{t('st.curPlan')}</div><div className="set-plan-name">{(tenant?.plan || 'free').toUpperCase()}</div></div>
+                  <span className="inv-status-pill green">{t('st.active')}</span>
+                </div>
+                <div className="set-plan-grid">
+                  {[
+                    { id: 'free', name: 'Free', price: 'Rs. 0', features: ['1 location', 'Up to 5 staff', 'Basic reports'] },
+                    { id: 'pro', name: 'Pro', price: 'Rs. 4,990/mo', features: ['Unlimited staff', 'Advanced reports', 'Priority support', 'Loyalty & CRM'] },
+                    { id: 'enterprise', name: 'Enterprise', price: 'Custom', features: ['Multi-branch', 'API access', 'Dedicated support'] },
+                  ].map(p => (
+                    <div key={p.id} className={`set-plan-card ${tenant?.plan === p.id ? 'active' : ''}`}>
+                      <div className="set-plan-card-name">{p.name}</div>
+                      <div className="set-plan-card-price">{p.price}</div>
+                      <ul className="set-plan-features">{p.features.map(f => <li key={f}>✓ {f}</li>)}</ul>
+                    </div>
+                  ))}
                 </div>
               </div>
-              <div className="set-preview">
-                <div className="set-preview-title">Bill Preview (Rs. 1,000 order)</div>
-                <div className="set-preview-row"><span>Subtotal</span><span>Rs. 1,000.00</span></div>
-                <div className="set-preview-row"><span>Service Charge ({form.service_charge}%)</span><span>Rs. {(1000*form.service_charge/100).toFixed(2)}</span></div>
-                {form.vat_enabled && <div className="set-preview-row"><span>VAT ({form.tax_rate}%){form.prices_include_vat ? ' incl.' : ''}</span><span>Rs. {(form.prices_include_vat ? (1000*(1+form.service_charge/100))*form.tax_rate/(100+Number(form.tax_rate)) : 1000*(1+form.service_charge/100)*form.tax_rate/100).toFixed(2)}</span></div>}
-                <div className="set-preview-row total"><span>Total</span><span>Rs. {(1000*(1+form.service_charge/100) * (form.vat_enabled && !form.prices_include_vat ? 1+form.tax_rate/100 : 1)).toFixed(2)}</span></div>
-              </div>
-              {isOwner && <button className="btn btn-primary" onClick={save} disabled={saving} style={{marginTop:8}}>{saving?'Saving...':'Save Changes'}</button>}
             </div>
-          </div>
-        )}
+          )}
 
-        {tab === 'plan' && (
-          <div className="card" style={{maxWidth:560}}>
-            <div className="card-head"><div className="card-title">Subscription Plan</div></div>
-            <div className="card-body">
-              <div className="set-plan-current">
-                <div>
-                  <div className="set-plan-label">Current Plan</div>
-                  <div className="set-plan-name">{(tenant?.plan||'free').toUpperCase()}</div>
-                </div>
-                <span className="inv-status-pill green">Active</span>
-              </div>
-              <div className="set-plan-grid">
-                {[
-                  {id:'free', name:'Free', price:'Rs. 0', features:['1 location','Up to 5 staff','Basic reports']},
-                  {id:'pro', name:'Pro', price:'Rs. 4,990/mo', features:['Unlimited staff','Advanced reports','Priority support','Loyalty & CRM']},
-                  {id:'enterprise', name:'Enterprise', price:'Custom', features:['Multi-branch','API access','Dedicated support']},
-                ].map(p => (
-                  <div key={p.id} className={`set-plan-card ${tenant?.plan===p.id?'active':''}`}>
-                    <div className="set-plan-card-name">{p.name}</div>
-                    <div className="set-plan-card-price">{p.price}</div>
-                    <ul className="set-plan-features">
-                      {p.features.map(f=><li key={f}>✓ {f}</li>)}
-                    </ul>
-                  </div>
-                ))}
+          {tab === 'about' && (
+            <div className="card st-card">
+              <div className="card-head"><div className="card-title">SmartBiz</div></div>
+              <div className="card-body">
+                <div className="sf-detail">Tenant ID: {tenant?.id}</div>
+                <div className="sf-detail">Plan: {tenant?.plan}</div>
+                <div className="sf-detail">{staff?.name} ({staff?.role})</div>
+                <div style={{ marginTop: 16, fontSize: 12, color: 'var(--t3)' }}>SmartBiz — built for Sri Lankan restaurants and hotels 🇱🇰</div>
               </div>
             </div>
-          </div>
-        )}
-
-        {tab === 'about' && (
-          <div className="card" style={{maxWidth:560}}>
-            <div className="card-head"><div className="card-title">About SmartBiz Restaurant Management System</div></div>
-            <div className="card-body">
-              <div className="sf-detail">Version: 1.0.0</div>
-              <div className="sf-detail">Tenant ID: {tenant?.id}</div>
-              <div className="sf-detail">Plan: {tenant?.plan}</div>
-              <div className="sf-detail">Logged in as: {staff?.name} ({staff?.role})</div>
-              <div style={{marginTop:16,fontSize:12,color:'var(--t3)'}}>SmartBiz Restaurant Management System — built for Sri Lankan businesses 🇱🇰</div>
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
+
+      {isOwner && dirty && (
+        <div className="st-savebar">
+          <span>{t('st.unsaved')}</span>
+          <div>
+            <button className="btn" onClick={() => setForm(JSON.parse(initial))} disabled={saving}>{t('st.discard')}</button>
+            <button className="btn btn-primary" onClick={save} disabled={saving}>{saving ? t('st.saving') : t('st.save')}</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

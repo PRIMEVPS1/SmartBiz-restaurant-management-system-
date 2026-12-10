@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useStore } from '../store/useStore'
 import toast from 'react-hot-toast'
+import { setOrderStage } from '../lib/orderFlow'
 
 let ctx = null
 function unlock() { try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume() } catch { /* no audio */ } }
@@ -24,6 +25,7 @@ export default function ReadyOrders() {
   const navigate = useNavigate()
   const { tenant, staff } = useStore()
   const enabled = !!tenant?.id && ['owner', 'manager', 'cashier'].includes(staff?.role)
+  const touchless = tenant?.kds_kitchen_touch === false || tenant?.kds_bar_touch === false   // cashier moves orders through the kitchen stages
   const [rows, setRows] = useState([])
   const [open, setOpen] = useState(false)
   const seenReady = useRef(null)          // ids already known as "ready" (null = first load, stay silent)
@@ -32,7 +34,7 @@ export default function ReadyOrders() {
     if (!enabled || !navigator.onLine) return
     const { data, error } = await supabase.from('orders')
       .select('id, order_number, type, status, updated_at, restaurant_tables(number)')
-      .eq('tenant_id', tenant.id).in('status', ['ready', 'served']).order('updated_at', { ascending: true }).limit(60)
+      .eq('tenant_id', tenant.id).in('status', touchless ? ['pending', 'preparing', 'ready', 'served'] : ['ready', 'served']).order('updated_at', { ascending: true }).limit(60)
     if (error) return
     const list = data || []
     const nowReady = list.filter(o => o.status === 'ready')
@@ -57,7 +59,11 @@ export default function ReadyOrders() {
     const iv = setInterval(load, 10000)
     window.addEventListener('pointerdown', unlock)
     return () => { supabase.removeChannel(ch); clearInterval(iv); window.removeEventListener('pointerdown', unlock) }
-  }, [enabled, tenant?.id])
+  }, [enabled, tenant?.id, touchless])
+
+  async function stage(o, st) {
+    try { await setOrderStage(o.id, st); load() } catch (e) { toast.error(e.message || 'Failed') }
+  }
 
   if (!enabled) return null
   const n = rows.length
@@ -72,7 +78,7 @@ export default function ReadyOrders() {
         <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 950, background: 'rgba(0,0,0,.6)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
           <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 640, maxHeight: '88dvh', overflowY: 'auto', background: 'var(--s1,#0f151e)', color: 'var(--text,#f0f4ff)', borderRadius: '20px 20px 0 0', padding: 16 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <div style={{ fontWeight: 800, fontSize: 18, flex: 1 }}>🍽 Ready to bill {n > 0 && `(${n})`}</div>
+              <div style={{ fontWeight: 800, fontSize: 18, flex: 1 }}>🍽 {touchless ? 'Kitchen & billing' : 'Ready to bill'} {n > 0 && `(${n})`}</div>
               <button className="btn" onClick={() => setOpen(false)}>✕</button>
             </div>
             {n === 0 && <div style={{ padding: '30px 0', textAlign: 'center', color: 'var(--t2,#9aa7bd)' }}>Nothing waiting for the bill ✅</div>}
@@ -80,9 +86,12 @@ export default function ReadyOrders() {
               <div key={o.id} style={{ display: 'flex', alignItems: 'center', gap: 10, border: '1px solid var(--border,rgba(255,255,255,.1))', borderRadius: 14, padding: 12, marginBottom: 8, background: 'var(--s2,#151c28)' }}>
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 800 }}>{o.restaurant_tables?.number ? `Table ${o.restaurant_tables.number}` : (o.type === 'takeaway' ? 'Takeaway' : 'Order')} <span style={{ fontWeight: 500, color: 'var(--t2,#9aa7bd)' }}>{o.order_number}</span></div>
-                  <div style={{ fontSize: 12.5, color: o.status === 'ready' ? '#4ade80' : 'var(--t2,#9aa7bd)' }}>{o.status === 'ready' ? '🟢 Ready — food is out' : '🛎 Served'}</div>
+                  <div style={{ fontSize: 12.5, color: o.status === 'ready' ? '#4ade80' : 'var(--t2,#9aa7bd)' }}>{{ pending: '⏳ Waiting', preparing: '🍳 Cooking', ready: '🟢 Ready — food is out', served: '🛎 Served' }[o.status]}</div>
                 </div>
-                <button className="btn btn-primary" onClick={() => { setOpen(false); navigate(`/pos/${o.id}`) }}>💳 Bill</button>
+                {o.status === 'pending'   && <button className="btn" onClick={() => stage(o, 'preparing')}>▶ Start</button>}
+                {o.status === 'preparing' && <button className="btn" onClick={() => stage(o, 'ready')}>✓ Ready</button>}
+                {o.status === 'ready'     && <button className="btn" onClick={() => stage(o, 'served')}>🛎 Served</button>}
+                {(o.status === 'ready' || o.status === 'served') && <button className="btn btn-primary" onClick={() => { setOpen(false); navigate(`/pos/${o.id}`) }}>💳 Bill</button>}
               </div>
             ))}
           </div>

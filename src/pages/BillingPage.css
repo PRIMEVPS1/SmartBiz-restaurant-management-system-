@@ -140,3 +140,6 @@
   .print-receipt { display:block !important; margin:0; }
 }
 
+
+.bs-fx { display:flex; gap:8px; flex-wrap:wrap; margin:-4px 0 10px; }
+.bs-fx span { font-size:12px; font-weight:700; color:var(--accent); background:var(--accent-s); padding:3px 10px; border-radius:20px; }

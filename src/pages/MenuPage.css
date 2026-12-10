@@ -116,3 +116,60 @@
   .mn-filters    { flex-direction: column; align-items: stretch; }
   .mn-filter-pills { flex-wrap: wrap; }
 }
+
+
+/* ───────── Menu v2 (overrides) ───────── */
+.mn-top-actions { display:flex; gap:8px; align-items:center; }
+.mn-icon-btn { width:42px; height:42px; padding:0; display:flex; align-items:center; justify-content:center; }
+.mn-add { height:42px; display:inline-flex; align-items:center; gap:6px; font-weight:700; }
+.mn-spin { animation:mnspin .9s linear infinite; }
+@keyframes mnspin { to { transform:rotate(360deg); } }
+@media(max-width:560px){ .mn-add span { display:none; } .mn-add { width:42px; padding:0; justify-content:center; } }
+
+.mn-stats { padding:18px 24px 0; gap:12px; }
+.mn-stat { border-radius:16px; padding:16px; box-shadow:var(--shadow-1); }
+.mn-stat-val { font-family:var(--font-ui); font-size:24px; }
+.mn-stat-lbl { font-size:12px; font-weight:600; }
+@media(max-width:768px){ .mn-stats { padding:14px 14px 0; } .mn-stat { min-width:calc(33% - 8px); } }
+
+.mn-tabs { margin:16px 24px 0; padding:4px; gap:2px; border:1px solid var(--border); border-radius:14px; background:var(--s2); width:fit-content; max-width:calc(100% - 48px); }
+.mn-tab { display:inline-flex; align-items:center; gap:7px; padding:9px 18px; border-radius:10px; border:0; font-weight:700; }
+.mn-tab.active { background:var(--accent); color:#fff; border-bottom-color:transparent; box-shadow:0 4px 12px var(--accent-s); }
+@media(max-width:768px){ .mn-tabs { margin:14px 14px 0; max-width:calc(100% - 28px); } .mn-body { padding:16px 14px; } }
+
+.mn-search-wrap { position:relative; }
+.mn-search-icon { position:absolute; left:14px; color:var(--t3); pointer-events:none; }
+.mn-search { height:44px; border-radius:14px; padding:0 40px 0 42px; font-size:14px; }
+.mn-search:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-s); }
+.mn-search-clear { display:flex; align-items:center; justify-content:center; width:28px; height:28px; border-radius:50%; }
+.mn-search-clear:hover { background:var(--s2); }
+.pill { padding:9px 15px; font-weight:600; }
+.pill.active { background:var(--accent-s); border-color:var(--accent); color:var(--accent); }
+.mn-select { height:44px; border-radius:14px; }
+.cat-chip { padding:8px 15px; font-weight:600; }
+.cat-chip.active { border-color:var(--accent); background:var(--accent); color:#fff; }
+.cat-chip.active .chip-count { background:rgba(255,255,255,.25); color:#fff; }
+.mn-cat-chips { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; padding-bottom:2px; }
+.mn-cat-chips::-webkit-scrollbar { display:none; }
+.cat-chip { white-space:nowrap; flex-shrink:0; }
+
+.mn-grid { grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:16px; }
+@media(max-width:480px){ .mn-grid { grid-template-columns:repeat(2, 1fr); gap:10px; } }
+.mn-item-card { border-radius:18px; box-shadow:var(--shadow-1); }
+.mn-item-card:hover { border-color:var(--accent); box-shadow:var(--shadow-2); }
+.mn-img-wrap { height:auto; aspect-ratio:4/3; }
+.mn-badges { flex-direction:row; flex-wrap:wrap; max-width:calc(100% - 50px); }
+.badge { display:inline-flex; align-items:center; gap:3px; }
+.badge.special { background:#dc2626; color:#fff; border:0; font-weight:800; }
+.badge.veg { background:rgba(255,255,255,.92); color:#15803d; border:0; }
+.mn-avail-toggle { width:30px; height:30px; box-shadow:0 2px 8px rgba(0,0,0,.35); }
+.mn-item-name { font-size:14.5px; font-weight:700; }
+.mn-item-price { font-family:var(--font-ui); font-weight:800; font-size:15.5px; }
+.mn-item-prep { display:inline-flex; align-items:center; gap:4px; }
+.mn-act-btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:9px; border-radius:11px; font-weight:600; }
+.mn-act-add { color:var(--accent); }
+
+.mn-cat-row { border-radius:16px; padding:14px 16px; box-shadow:var(--shadow-1); }
+.mn-cat-icon { width:46px; height:46px; border-radius:14px; background:var(--s2); display:flex; align-items:center; justify-content:center; font-size:24px; }
+@media(max-width:640px){ .mn-cat-row { flex-wrap:wrap; } .mn-cat-right { width:100%; justify-content:flex-end; flex-wrap:wrap; } }
+.mn-empty-title { font-family:var(--font-ui); font-weight:800; font-size:18px; }

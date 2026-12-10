@@ -36,3 +36,33 @@
 .mod-link-check { width:22px; height:22px; border-radius:50%; background:var(--s3); border:1px solid var(--border); display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; flex-shrink:0; }
 .mod-link-item.linked .mod-link-check { background:var(--accent); border-color:var(--accent); color:#000; }
 @media(max-width:768px) { .mod-layout{grid-template-columns:1fr;} .mod-groups-panel{border-right:none; border-bottom:1px solid var(--border);} }
+
+/* ───────── Modifiers v2 ───────── */
+.mod-layout { grid-template-columns:300px 1fr; background:var(--bg); }
+.mod-groups-panel { background:var(--s1); padding:18px 14px; }
+.mod-panel-title { font-weight:800; color:var(--t2); }
+.mod-group-item { border:1px solid transparent; padding:12px; border-radius:14px; }
+.mod-group-item.active { background:var(--accent-s); border-color:var(--accent); }
+.mod-group-name { font-weight:700; font-size:14px; }
+.mod-detail-title { font-family:var(--font-ui); font-weight:800; letter-spacing:-.3px; }
+.mod-detail-panel { padding:22px; }
+.mod-back { display:none; align-items:center; gap:4px; border:0; background:none; color:var(--accent); font-weight:700; font-size:13px; padding:0 0 8px; cursor:pointer; font-family:inherit; }
+.mod-add-opt { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+.mod-options-list, .mod-link-section { border-radius:16px; box-shadow:var(--shadow-1); }
+.mod-option-row { padding:13px 16px; }
+.mod-option-name { font-weight:600; }
+.mod-price-delta { font-family:var(--font-ui); }
+.mod-price-delta.plus { color:var(--orange); }
+.mod-link-item { border-radius:12px; }
+.mod-link-item.linked { border-color:var(--accent); }
+.mod-link-item.linked .mod-link-check { background:var(--accent); border-color:var(--accent); color:#fff; }
+.mod-link-check { width:24px; height:24px; }
+.mod-group-actions .inv-btn, .mod-option-row .inv-btn { width:34px; height:34px; display:flex; align-items:center; justify-content:center; padding:0; }
+@media (hover:none) { .mod-group-actions { opacity:1; } }
+@media (max-width:768px) {
+  .mod-layout { grid-template-columns:1fr; }
+  .mod-groups-panel { border-bottom:0; }
+  .mod-detail-panel { padding:16px 14px; }
+  .mod-detail-head { flex-wrap:wrap; }
+  .mod-link-grid { grid-template-columns:1fr; }
+}

@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useStore } from '../store/useStore'
 import toast from 'react-hot-toast'
+import { Plus, RefreshCw, Search, X, Pencil, Trash2, ArrowUpDown, AlertTriangle, Package, ClipboardList, ChefHat, Truck } from 'lucide-react'
+import { useI18n } from '../lib/i18n'
 import { RecipesTab, IssueTab } from './InventoryExtras'
 import './InventoryPage.css'
 
@@ -13,6 +15,7 @@ const EMPTY_LOG  = { type:'in', quantity:'', reason:'' }
 
 export default function InventoryPage() {
   const { tenant, staff } = useStore()
+  const { t } = useI18n()
   const [items,     setItems]     = useState([])
   const [log,       setLog]       = useState([])
   const [loading,   setLoading]   = useState(true)
@@ -126,33 +129,33 @@ export default function InventoryPage() {
     if (ratio <= 1.5)  return 'warn'
     return 'ok'
   }
-  const STATUS_LABEL = { ok:'OK', warn:'Running Low', low:'Low Stock', empty:'Out of Stock' }
+  const STATUS_LABEL = { ok: t('inv.s.ok'), warn: t('inv.s.warn'), low: t('inv.s.low'), empty: t('inv.s.empty') }
   const STATUS_COLOR = { ok:'green', warn:'amber', low:'red', empty:'red' }
 
   return (
     <div className="page-wrap">
       <div className="topbar">
-        <div className="topbar-title">Inventory <small>{items.length} items</small></div>
-        <div style={{ display:'flex', gap:'8px' }}>
-          <button className="btn" onClick={loadAll} disabled={loading}>🔄</button>
-          <button className="btn btn-primary" onClick={openAddItem}>＋ Add Item</button>
+        <div className="topbar-title">{t('inv.title')} <small>{items.length} {t('inv.items')}</small></div>
+        <div className="mn-top-actions">
+          <button className="btn mn-icon-btn" onClick={loadAll} disabled={loading} aria-label="Refresh"><RefreshCw size={17} className={loading ? 'mn-spin' : ''} /></button>
+          <button className="btn btn-primary mn-add" onClick={openAddItem}><Plus size={18} /> <span>{t('inv.addItem')}</span></button>
         </div>
       </div>
 
       <div className="inv-stats">
-        <div className="inv-stat"><span className="inv-stat-val">{totalItems}</span><span className="inv-stat-lbl">Total Items</span></div>
-        <div className={`inv-stat ${lowStock > 0 ? 'red' : 'green'}`}><span className="inv-stat-val">{lowStock}</span><span className="inv-stat-lbl">Low Stock</span></div>
-        <div className="inv-stat blue"><span className="inv-stat-val">{categories.length}</span><span className="inv-stat-lbl">Categories</span></div>
-        <div className="inv-stat amber"><span className="inv-stat-val">Rs.{totalValue >= 1000 ? (totalValue/1000).toFixed(1)+'K' : totalValue.toFixed(0)}</span><span className="inv-stat-lbl">Stock Value</span></div>
+        <div className="inv-stat"><span className="inv-stat-val">{totalItems}</span><span className="inv-stat-lbl">{t('inv.stat.total')}</span></div>
+        <div className={`inv-stat ${lowStock > 0 ? 'red' : 'green'}`}><span className="inv-stat-val">{lowStock}</span><span className="inv-stat-lbl">{t('inv.stat.low')}</span></div>
+        <div className="inv-stat blue"><span className="inv-stat-val">{categories.length}</span><span className="inv-stat-lbl">{t('inv.stat.cats')}</span></div>
+        <div className="inv-stat amber"><span className="inv-stat-val">Rs.{totalValue >= 1000 ? (totalValue/1000).toFixed(1)+'K' : totalValue.toFixed(0)}</span><span className="inv-stat-lbl">{t('inv.stat.value')}</span></div>
       </div>
 
       <div className="inv-tabs">
-        <button className={`inv-tab ${activeTab==='stock'?'active':''}`} onClick={() => setActiveTab('stock')}>📦 Stock Items</button>
-        <button className={`inv-tab ${activeTab==='log'?'active':''}`}   onClick={() => setActiveTab('log')}>📋 Movement Log</button>
+        <button className={`inv-tab ${activeTab==='stock'?'active':''}`} onClick={() => setActiveTab('stock')}><Package size={16} /> {t('inv.tab.stock')}</button>
+        <button className={`inv-tab ${activeTab==='log'?'active':''}`}   onClick={() => setActiveTab('log')}><ClipboardList size={16} /> {t('inv.tab.log')}</button>
         {(tenant?.inventory_mode === 'recipe' || tenant?.inventory_mode === 'issue') &&
-          <button className={`inv-tab ${activeTab==='recipes'?'active':''}`} onClick={() => setActiveTab('recipes')}>🍳 Recipes</button>}
+          <button className={`inv-tab ${activeTab==='recipes'?'active':''}`} onClick={() => setActiveTab('recipes')}><ChefHat size={16} /> {t('inv.tab.recipes')}</button>}
         {tenant?.inventory_mode === 'issue' &&
-          <button className={`inv-tab ${activeTab==='issue'?'active':''}`} onClick={() => setActiveTab('issue')}>🚚 Issue to Kitchen</button>}
+          <button className={`inv-tab ${activeTab==='issue'?'active':''}`} onClick={() => setActiveTab('issue')}><Truck size={16} /> {t('inv.tab.issue')}</button>}
       </div>
 
       {activeTab === 'recipes' && <RecipesTab tenant={tenant} items={items} />}
@@ -162,37 +165,37 @@ export default function InventoryPage() {
         <div className="inv-body">
           <div className="inv-filters">
             <div className="mn-search-wrap" style={{ flex:1, minWidth:180 }}>
-              <span className="mn-search-icon">🔍</span>
-              <input className="mn-search" placeholder="Search items, suppliers..." value={search} onChange={e => setSearch(e.target.value)} />
-              {search && <button className="mn-search-clear" onClick={() => setSearch('')}>✕</button>}
+              <Search size={17} className="mn-search-icon" />
+              <input className="mn-search" placeholder={t('inv.search')} value={search} onChange={e => setSearch(e.target.value)} />
+              {search && <button className="mn-search-clear" onClick={() => setSearch('')} aria-label="Clear"><X size={15} /></button>}
             </div>
             <div className="mn-filter-pills">
-              <button className={`pill ${filterStock==='all'?'active':''}`} onClick={() => setFilterStock('all')}>All</button>
-              <button className={`pill ${filterStock==='low'?'active':''}`} onClick={() => setFilterStock('low')}>⚠️ Low Stock</button>
-              <button className={`pill ${filterStock==='ok'?'active':''}`}  onClick={() => setFilterStock('ok')}>✅ OK</button>
+              <button className={`pill ${filterStock==='all'?'active':''}`} onClick={() => setFilterStock('all')}>{t('inv.all')}</button>
+              <button className={`pill ${filterStock==='low'?'active':''}`} onClick={() => setFilterStock('low')}>⚠️ {t('inv.low')}</button>
+              <button className={`pill ${filterStock==='ok'?'active':''}`}  onClick={() => setFilterStock('ok')}>✅ {t('inv.ok')}</button>
             </div>
             <select className="mn-select" value={filterCat} onChange={e => setFilterCat(e.target.value)}>
-              <option value="all">All Categories</option>
-              {CATEGORIES.map(c => <option key={c} value={c}>{c.charAt(0).toUpperCase()+c.slice(1)}</option>)}
+              <option value="all">{t('inv.allCats')}</option>
+              {CATEGORIES.map(c => <option key={c} value={c}>{t('inv.cat.' + c)}</option>)}
             </select>
           </div>
 
           {lowStock > 0 && filterStock === 'all' && (
-            <div className="inv-alert" onClick={() => setFilterStock('low')}>⚠️ <strong>{lowStock} item{lowStock>1?'s':''}</strong> running low or out of stock — click to view</div>
+            <div className="inv-alert" onClick={() => setFilterStock('low')}><AlertTriangle size={17} /> <span><strong>{lowStock} {t('inv.items')}</strong> {t('inv.alertTxt')}</span></div>
           )}
 
-          {loading ? <div className="mn-loading">Loading inventory...</div> : filtered.length === 0 ? (
+          {loading ? <div className="mn-loading">{t('inv.loading')}</div> : filtered.length === 0 ? (
             <div className="mn-empty">
-              <div style={{ fontSize:48, marginBottom:12 }}>📦</div>
-              <div className="mn-empty-title">{search ? 'No items found' : 'No inventory items yet'}</div>
-              <div className="mn-empty-sub">{search ? 'Try a different search' : 'Add your first inventory item'}</div>
-              {!search && <button className="btn btn-primary" style={{marginTop:16}} onClick={openAddItem}>＋ Add First Item</button>}
+              <Package size={48} style={{ color:'var(--t3)', marginBottom:12 }} />
+              <div className="mn-empty-title">{search ? t('inv.none') : t('inv.noneYet')}</div>
+              <div className="mn-empty-sub">{search ? t('inv.tryOther') : t('inv.addFirst')}</div>
+              {!search && <button className="btn btn-primary" style={{marginTop:16}} onClick={openAddItem}><Plus size={17} /> {t('inv.addFirstBtn')}</button>}
             </div>
           ) : (
             <div className="inv-table-wrap">
               <table className="inv-table">
                 <thead>
-                  <tr><th>Item</th><th>Category</th><th>Stock</th><th>Min</th><th>Status</th><th>Cost/Unit</th><th>Value</th><th>Supplier</th><th>Actions</th></tr>
+                  <tr><th>{t('inv.c.item')}</th><th>{t('inv.c.category')}</th><th>{t('inv.c.stock')}</th><th>{t('inv.c.min')}</th><th>{t('inv.c.status')}</th><th>{t('inv.c.cost')}</th><th>{t('inv.c.value')}</th><th>{t('inv.c.supplier')}</th><th>{t('inv.c.actions')}</th></tr>
                 </thead>
                 <tbody>
                   {filtered.map(item => {
@@ -200,19 +203,19 @@ export default function InventoryPage() {
                     const val = item.quantity * item.cost_per_unit
                     return (
                       <tr key={item.id} className={st === 'empty' || st === 'low' ? 'row-warn' : ''}>
-                        <td><span className="inv-item-name">{item.name}</span></td>
-                        <td><span className="inv-cat-badge">{item.category}</span></td>
-                        <td className="inv-qty"><span className={`qty-val ${st}`}>{fmtQty(item)}</span></td>
-                        <td className="inv-qty-min">{item.min_quantity > 0 ? `${item.min_quantity} ${item.unit}` : '—'}</td>
-                        <td><span className={`inv-status-pill ${STATUS_COLOR[st]}`}>{STATUS_LABEL[st]}</span></td>
-                        <td className="inv-cost">Rs.{Number(item.cost_per_unit).toLocaleString()}</td>
-                        <td className="inv-val">Rs.{val >= 1000 ? (val/1000).toFixed(1)+'K' : val.toFixed(0)}</td>
-                        <td className="inv-supplier">{item.supplier || '—'}</td>
-                        <td>
+                        <td className="it-name" data-label={t('inv.c.item')}><span className="inv-item-name">{item.name}</span></td>
+                        <td data-label={t('inv.c.category')}><span className="inv-cat-badge">{t('inv.cat.' + item.category) || item.category}</span></td>
+                        <td className="inv-qty" data-label={t('inv.c.stock')}><span className={`qty-val ${st}`}>{fmtQty(item)}</span></td>
+                        <td className="inv-qty-min" data-label={t('inv.c.min')}>{item.min_quantity > 0 ? `${item.min_quantity} ${item.unit}` : '—'}</td>
+                        <td data-label={t('inv.c.status')}><span className={`inv-status-pill ${STATUS_COLOR[st]}`}>{STATUS_LABEL[st]}</span></td>
+                        <td className="inv-cost" data-label={t('inv.c.cost')}>Rs.{Number(item.cost_per_unit).toLocaleString()}</td>
+                        <td className="inv-val" data-label={t('inv.c.value')}>Rs.{val >= 1000 ? (val/1000).toFixed(1)+'K' : val.toFixed(0)}</td>
+                        <td className="inv-supplier" data-label={t('inv.c.supplier')}>{item.supplier || '—'}</td>
+                        <td className="it-actions">
                           <div className="inv-actions">
-                            <button className="inv-btn move" onClick={() => openLog(item)} title="Stock movement">±</button>
-                            <button className="inv-btn edit" onClick={() => openEditItem(item)} title="Edit">✏️</button>
-                            <button className="inv-btn del"  onClick={() => setDelConfirm(item)} title="Delete">🗑</button>
+                            <button className="inv-btn move" onClick={() => openLog(item)} title={t('inv.move')}><ArrowUpDown size={15} /></button>
+                            <button className="inv-btn edit" onClick={() => openEditItem(item)} title={t('inv.edit')}><Pencil size={15} /></button>
+                            <button className="inv-btn del"  onClick={() => setDelConfirm(item)} title={t('inv.del')}><Trash2 size={15} /></button>
                           </div>
                         </td>
                       </tr>
@@ -227,22 +230,22 @@ export default function InventoryPage() {
 
       {activeTab === 'log' && (
         <div className="inv-body">
-          {loading ? <div className="mn-loading">Loading log...</div> : log.length === 0 ? (
+          {loading ? <div className="mn-loading">{t('inv.loadingLog')}</div> : log.length === 0 ? (
             <div className="mn-empty">
-              <div style={{ fontSize:48, marginBottom:12 }}>📋</div>
-              <div className="mn-empty-title">No movement log yet</div>
-              <div className="mn-empty-sub">Stock movements will appear here</div>
+              <ClipboardList size={48} style={{ color:'var(--t3)', marginBottom:12 }} />
+              <div className="mn-empty-title">{t('inv.noLog')}</div>
+              <div className="mn-empty-sub">{t('inv.noLogSub')}</div>
             </div>
           ) : (
             <div className="inv-table-wrap">
               <table className="inv-table">
-                <thead><tr><th>Date & Time</th><th>Item</th><th>Type</th><th>Quantity</th><th>Reason</th><th>Staff</th></tr></thead>
+                <thead><tr><th>{t('inv.l.date')}</th><th>{t('inv.c.item')}</th><th>{t('inv.l.type')}</th><th>{t('inv.l.qty')}</th><th>{t('inv.l.reason')}</th><th>{t('inv.l.staff')}</th></tr></thead>
                 <tbody>
                   {log.map(entry => (
                     <tr key={entry.id}>
                       <td className="inv-date">{new Date(entry.created_at).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</td>
                       <td><span className="inv-item-name">{entry.inventory_items?.name || '—'}</span></td>
-                      <td><span className={`log-type-pill ${entry.type}`}>{entry.type === 'in' ? '▲ In' : entry.type === 'out' ? '▼ Out' : '⇄ Adj'}</span></td>
+                      <td><span className={`log-type-pill ${entry.type}`}>{entry.type === 'in' ? '▲ ' + t('inv.l.in') : entry.type === 'out' ? '▼ ' + t('inv.l.out') : '⇄ ' + t('inv.l.adj')}</span></td>
                       <td className="inv-qty"><span className={`qty-val ${entry.type === 'in' ? 'ok' : entry.type === 'out' ? 'low' : ''}`}>{entry.type === 'in' ? '+' : entry.type === 'out' ? '-' : '='}{entry.quantity} {entry.inventory_items?.unit || ''}</span></td>
                       <td className="inv-reason">{entry.reason || '—'}</td>
                       <td className="inv-staff">{entry.staff?.name || '—'}</td>
@@ -259,59 +262,59 @@ export default function InventoryPage() {
         <div className="mn-overlay" onClick={() => setItemModal(null)}>
           <div className="mn-modal mn-modal-lg" onClick={e => e.stopPropagation()}>
             <div className="mn-modal-head">
-              <div className="mn-modal-title">{itemModal === 'add' ? '＋ Add Inventory Item' : '✏️ Edit Item'}</div>
+              <div className="mn-modal-title">{itemModal === 'add' ? t('inv.m.addItem') : t('inv.m.editItem')}</div>
               <button className="mn-modal-close" onClick={() => setItemModal(null)}>✕</button>
             </div>
             <div className="mn-modal-body">
               <div className="mn-modal-grid">
                 <div>
                   <div className="mn-field">
-                    <label>Item Name *</label>
-                    <input className="mn-input" placeholder="e.g. Rice, Chicken Breast" value={itemForm.name} onChange={e => setItemForm(f=>({...f,name:e.target.value}))} autoFocus />
+                    <label>{t('inv.m.itemName')}</label>
+                    <input className="mn-input" placeholder={t('inv.m.itemNamePh')} value={itemForm.name} onChange={e => setItemForm(f=>({...f,name:e.target.value}))} autoFocus />
                   </div>
                   <div className="mn-field-row">
                     <div className="mn-field">
-                      <label>Category</label>
+                      <label>{t('inv.m.category')}</label>
                       <select className="mn-input" value={itemForm.category} onChange={e => setItemForm(f=>({...f,category:e.target.value}))}>
-                        {CATEGORIES.map(c => <option key={c} value={c}>{c.charAt(0).toUpperCase()+c.slice(1)}</option>)}
+                        {CATEGORIES.map(c => <option key={c} value={c}>{t('inv.cat.' + c)}</option>)}
                       </select>
                     </div>
                     <div className="mn-field">
-                      <label>Unit</label>
+                      <label>{t('inv.m.unit')}</label>
                       <select className="mn-input" value={itemForm.unit} onChange={e => setItemForm(f=>({...f,unit:e.target.value}))}>
                         {UNITS.map(u => <option key={u} value={u}>{u}</option>)}
                       </select>
                     </div>
                   </div>
                   <div className="mn-field">
-                    <label>Supplier</label>
-                    <input className="mn-input" placeholder="Supplier name" value={itemForm.supplier} onChange={e => setItemForm(f=>({...f,supplier:e.target.value}))} />
+                    <label>{t('inv.m.supplier')}</label>
+                    <input className="mn-input" placeholder={t('inv.m.supplierPh')} value={itemForm.supplier} onChange={e => setItemForm(f=>({...f,supplier:e.target.value}))} />
                   </div>
                 </div>
                 <div>
                   <div className="mn-field-row">
                     <div className="mn-field">
-                      <label>Current Quantity</label>
+                      <label>{t('inv.m.qty')}</label>
                       <input className="mn-input" type="number" min="0" step="0.001" value={itemForm.quantity} onChange={e => setItemForm(f=>({...f,quantity:e.target.value}))} />
                     </div>
                     <div className="mn-field">
-                      <label>Min Quantity (alert)</label>
-                      <input className="mn-input" type="number" min="0" step="0.001" placeholder="0 = no alert" value={itemForm.min_quantity} onChange={e => setItemForm(f=>({...f,min_quantity:e.target.value}))} />
+                      <label>{t('inv.m.minQty')}</label>
+                      <input className="mn-input" type="number" min="0" step="0.001" placeholder={t('inv.m.minPh')} value={itemForm.min_quantity} onChange={e => setItemForm(f=>({...f,min_quantity:e.target.value}))} />
                     </div>
                   </div>
                   <div className="mn-field">
-                    <label>Cost per Unit (LKR)</label>
+                    <label>{t('inv.m.cost')}</label>
                     <input className="mn-input" type="number" min="0" step="0.01" placeholder="0.00" value={itemForm.cost_per_unit} onChange={e => setItemForm(f=>({...f,cost_per_unit:e.target.value}))} />
                   </div>
                   {itemForm.quantity > 0 && itemForm.cost_per_unit > 0 && (
-                    <div className="inv-calc-box"><span>Total Stock Value:</span><strong>Rs. {(Number(itemForm.quantity) * Number(itemForm.cost_per_unit)).toLocaleString()}</strong></div>
+                    <div className="inv-calc-box"><span>{t('inv.m.totalValue')}</span><strong>Rs. {(Number(itemForm.quantity) * Number(itemForm.cost_per_unit)).toLocaleString()}</strong></div>
                   )}
                 </div>
               </div>
             </div>
             <div className="mn-modal-foot">
-              <button className="btn" onClick={() => setItemModal(null)}>Cancel</button>
-              <button className="btn btn-primary" onClick={saveItem} disabled={saving}>{saving ? 'Saving...' : itemModal === 'add' ? 'Add Item' : 'Save Changes'}</button>
+              <button className="btn" onClick={() => setItemModal(null)}>{t('inv.m.cancel')}</button>
+              <button className="btn btn-primary" onClick={saveItem} disabled={saving}>{saving ? t('inv.m.saving') : itemModal === 'add' ? t('inv.m.add') : t('inv.m.saveChanges')}</button>
             </div>
           </div>
         </div>
@@ -321,44 +324,44 @@ export default function InventoryPage() {
         <div className="mn-overlay" onClick={() => setLogModal(null)}>
           <div className="mn-modal" onClick={e => e.stopPropagation()}>
             <div className="mn-modal-head">
-              <div className="mn-modal-title">± Stock Movement</div>
+              <div className="mn-modal-title">± {t('inv.move')}</div>
               <button className="mn-modal-close" onClick={() => setLogModal(null)}>✕</button>
             </div>
             <div className="mn-modal-body">
               <div className="inv-move-item-info">
                 <span className="inv-item-name">{logModal.name}</span>
-                <span className="inv-move-current">Current: <strong>{fmtQty(logModal)}</strong></span>
+                <span className="inv-move-current">{t('inv.m.current')}: <strong>{fmtQty(logModal)}</strong></span>
               </div>
               <div className="inv-move-types">
                 {[
-                  { type:'in',         label:'Stock In',    desc:'Received / purchased',  color:'green' },
-                  { type:'out',        label:'Stock Out',   desc:'Used / consumed',        color:'red'   },
-                  { type:'adjustment', label:'Adjustment',  desc:'Set exact quantity',     color:'amber' },
-                ].map(t => (
-                  <button key={t.type} className={`inv-type-btn ${logForm.type === t.type ? 'active ' + t.color : ''}`} onClick={() => setLogForm(f => ({ ...f, type: t.type }))}>
-                    <span className="inv-type-label">{t.label}</span>
-                    <span className="inv-type-desc">{t.desc}</span>
+                  { type:'in',         label:t('inv.m.tIn'),  desc:t('inv.m.tInD'),  color:'green' },
+                  { type:'out',        label:t('inv.m.tOut'), desc:t('inv.m.tOutD'), color:'red'   },
+                  { type:'adjustment', label:t('inv.m.tAdj'), desc:t('inv.m.tAdjD'), color:'amber' },
+                ].map(ty => (
+                  <button key={ty.type} className={`inv-type-btn ${logForm.type === ty.type ? 'active ' + ty.color : ''}`} onClick={() => setLogForm(f => ({ ...f, type: ty.type }))}>
+                    <span className="inv-type-label">{ty.label}</span>
+                    <span className="inv-type-desc">{ty.desc}</span>
                   </button>
                 ))}
               </div>
               <div className="mn-field" style={{ marginTop:16 }}>
-                <label>{logForm.type === 'adjustment' ? 'Set Quantity' : 'Quantity'} ({logModal.unit}) *</label>
+                <label>{logForm.type === 'adjustment' ? t('inv.m.setQty') : t('inv.m.quantity')} ({logModal.unit}) *</label>
                 <input className="mn-input" type="number" min="0" step="0.001" placeholder={logForm.type === 'adjustment' ? `Current: ${logModal.quantity}` : '0'} value={logForm.quantity} onChange={e => setLogForm(f => ({ ...f, quantity: e.target.value }))} autoFocus />
               </div>
               {logForm.quantity && !isNaN(Number(logForm.quantity)) && Number(logForm.quantity) > 0 && (
                 <div className="inv-calc-box">
-                  <span>After movement:</span>
+                  <span>{t('inv.m.after')}</span>
                   <strong>{logForm.type === 'in' ? Number(logModal.quantity) + Number(logForm.quantity) : logForm.type === 'out' ? Math.max(0, Number(logModal.quantity) - Number(logForm.quantity)) : Number(logForm.quantity)} {logModal.unit}</strong>
                 </div>
               )}
               <div className="mn-field">
-                <label>Reason / Note</label>
-                <input className="mn-input" placeholder="e.g. Weekly stock, Kitchen use, Damaged..." value={logForm.reason} onChange={e => setLogForm(f => ({ ...f, reason: e.target.value }))} />
+                <label>{t('inv.m.reason')}</label>
+                <input className="mn-input" placeholder={t('inv.m.reasonPh')} value={logForm.reason} onChange={e => setLogForm(f => ({ ...f, reason: e.target.value }))} />
               </div>
             </div>
             <div className="mn-modal-foot">
-              <button className="btn" onClick={() => setLogModal(null)}>Cancel</button>
-              <button className="btn btn-primary" onClick={saveLog} disabled={saving}>{saving ? 'Saving...' : 'Confirm Movement'}</button>
+              <button className="btn" onClick={() => setLogModal(null)}>{t('inv.m.cancel')}</button>
+              <button className="btn btn-primary" onClick={saveLog} disabled={saving}>{saving ? t('inv.m.saving') : t('inv.m.confirm')}</button>
             </div>
           </div>
         </div>
@@ -368,15 +371,15 @@ export default function InventoryPage() {
         <div className="mn-overlay" onClick={() => setDelConfirm(null)}>
           <div className="mn-modal mn-modal-sm" onClick={e => e.stopPropagation()}>
             <div className="mn-modal-head">
-              <div className="mn-modal-title">🗑️ Delete Item</div>
+              <div className="mn-modal-title">🗑️ {t('inv.m.delItem')}</div>
               <button className="mn-modal-close" onClick={() => setDelConfirm(null)}>✕</button>
             </div>
             <div className="mn-modal-body">
-              <p style={{ color:'var(--t2)', fontSize:14, lineHeight:1.6 }}>Delete <strong style={{ color:'var(--text)' }}>{delConfirm.name}</strong>? Movement log entries will also be deleted.</p>
+              <p style={{ color:'var(--t2)', fontSize:14, lineHeight:1.6 }}>{t('inv.m.del1')} <strong style={{ color:'var(--text)' }}>{delConfirm.name}</strong>{t('inv.m.del2')}</p>
             </div>
             <div className="mn-modal-foot">
-              <button className="btn" onClick={() => setDelConfirm(null)}>Cancel</button>
-              <button className="btn btn-danger" disabled={saving} onClick={() => deleteItem(delConfirm)}>{saving ? 'Deleting...' : 'Yes, Delete'}</button>
+              <button className="btn" onClick={() => setDelConfirm(null)}>{t('inv.m.cancel')}</button>
+              <button className="btn btn-danger" disabled={saving} onClick={() => deleteItem(delConfirm)}>{saving ? t('inv.m.deleting') : t('inv.m.yes')}</button>
             </div>
           </div>
         </div>
