@@ -619,3 +619,17 @@ GRANT EXECUTE ON FUNCTION place_qr_order(TEXT, TEXT, JSONB) TO anon, authenticat
 
 -- ################ 13_security.sql ################
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS idle_logout_minutes INT DEFAULT 15;
+
+
+-- ################################################################################
+-- PATCH 14 — scalable settings: Kitchen/Bar screen mode, KDS timers, business type,
+--            tourist currencies, extra levies (TDL / SSCL …).   Safe to re-run.
+-- ################################################################################
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS kds_kitchen_touch BOOLEAN DEFAULT true;   -- false = Kitchen screen is view-only (cashier updates status)
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS kds_bar_touch     BOOLEAN DEFAULT true;   -- false = Bar screen is view-only
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS kds_warn_min      INT     DEFAULT 10;     -- ticket turns orange after N minutes
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS kds_urgent_min    INT     DEFAULT 20;     -- ticket turns red after N minutes
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS business_type     TEXT    DEFAULT 'restaurant';
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS display_currencies JSONB  DEFAULT '[]'::jsonb;  -- [{"code":"USD","rate":300}]  rate = LKR per 1 unit
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS extra_levies      JSONB   DEFAULT '[]'::jsonb;  -- [{"name":"TDL","rate":1,"compound":true}]
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS currencies_updated_at TIMESTAMPTZ;
