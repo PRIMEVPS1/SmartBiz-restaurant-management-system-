@@ -6,6 +6,7 @@ import toast from 'react-hot-toast'
 import { supabase } from '../lib/supabase'
 import LogoMark from '../components/Logo'
 import LanguageSwitcher from '../components/LanguageSwitcher'
+import LegalModal from '../components/LegalModal'
 import { useI18n } from '../lib/i18n'
 import './LoginPage.css'
 
@@ -21,13 +22,6 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError]     = useState('')
   const [legal, setLegal]     = useState(null)   // 'terms' | 'privacy' | null
-
-  useEffect(() => {
-    if (!legal) return
-    const onKey = e => { if (e.key === 'Escape') setLegal(null) }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [legal])
 
   async function handleLogin(e) {
     e.preventDefault()
@@ -120,20 +114,7 @@ export default function LoginPage() {
         </footer>
       </main>
 
-      {legal && (
-        <div className="lg-overlay" onClick={() => setLegal(null)}>
-          <div className="lg-modal" role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}>
-            <div className="lg-modal-head">
-              <h2>{legal === 'terms' ? t('legal.termsTitle') : t('legal.privacyTitle')}</h2>
-              <button type="button" onClick={() => setLegal(null)} aria-label={t('login.close')}><X size={20} /></button>
-            </div>
-            <ol className="lg-modal-body">
-              {(legal === 'terms' ? ['t1', 't2', 't3', 't4', 't5'] : ['p1', 'p2', 'p3', 'p4']).map(k => <li key={k}>{t('legal.' + k)}</li>)}
-            </ol>
-            <button type="button" className="login-btn lg-modal-ok" onClick={() => setLegal(null)}>{t('login.close')}</button>
-          </div>
-        </div>
-      )}
+      <LegalModal kind={legal} onClose={() => setLegal(null)} />
     </div>
   )
 }

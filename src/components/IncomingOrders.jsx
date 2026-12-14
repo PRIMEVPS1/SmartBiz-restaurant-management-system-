@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useStore } from '../store/useStore'
 import toast from 'react-hot-toast'
+import { Bell } from 'lucide-react'
 
 let audioCtx = null
 function unlockAudio() {
@@ -26,7 +27,7 @@ function chime() {            // "ding-dong" ×2
   return true
 }
 
-export default function IncomingOrders() {
+export default function IncomingOrders({ inline = false }) {
   const { tenant, staff } = useStore()
   const enabled = tenant?.order_accept_mode === 'cashier' && ['owner', 'manager', 'cashier'].includes(staff?.role)
   const [rows, setRows]   = useState([])
@@ -121,10 +122,16 @@ export default function IncomingOrders() {
           🔔 {n} new order{n > 1 ? 's' : ''} waiting for acceptance — tap to review
         </div>
       )}
+      {inline ? (
+        <button className={`tb-icon ${n ? 'has-red' : ''}`} onClick={() => setOpen(o => !o)} title="Incoming orders" aria-label="Incoming orders">
+          <Bell size={20} />{n > 0 && <span className="tb-badge">{n}</span>}
+        </button>
+      ) : (
       <button className="fab-bell" onClick={() => setOpen(o => !o)} title="Incoming orders"
         style={{ position: 'fixed', right: 16, bottom: 16, zIndex: 880, width: 54, height: 54, borderRadius: 27, border: 0, background: n ? '#c0392b' : '#182235', color: '#fff', fontSize: 24, cursor: 'pointer', boxShadow: '0 6px 18px rgba(0,0,0,.4)' }}>
         🔔{n > 0 && <span style={{ position: 'absolute', top: -4, right: -4, background: '#fff', color: '#c0392b', borderRadius: 11, minWidth: 22, height: 22, fontSize: 12, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{n}</span>}
       </button>
+      )}
       <style>{`@keyframes sbPulse{0%,100%{opacity:1}50%{opacity:.65}}`}</style>
 
       {open && (

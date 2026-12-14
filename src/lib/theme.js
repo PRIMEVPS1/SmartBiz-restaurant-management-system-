@@ -10,7 +10,7 @@ function apply() {
   try {
     document.documentElement.setAttribute('data-theme', current)
     const m = document.querySelector('meta[name="theme-color"]')
-    if (m) m.setAttribute('content', current === 'light' ? '#f3f6fb' : '#0a0f16')
+    if (m) m.setAttribute('content', current === 'light' ? '#eef2fa' : '#111a33')
   } catch { /* ignore */ }
 }
 apply()

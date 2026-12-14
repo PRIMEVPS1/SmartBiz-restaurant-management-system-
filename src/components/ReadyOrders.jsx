@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useStore } from '../store/useStore'
 import toast from 'react-hot-toast'
+import { UtensilsCrossed } from 'lucide-react'
 import { setOrderStage } from '../lib/orderFlow'
 
 let ctx = null
@@ -21,7 +22,7 @@ function ding() {
   })
 }
 
-export default function ReadyOrders() {
+export default function ReadyOrders({ inline = false }) {
   const navigate = useNavigate()
   const { tenant, staff } = useStore()
   const enabled = !!tenant?.id && ['owner', 'manager', 'cashier'].includes(staff?.role)
@@ -69,10 +70,16 @@ export default function ReadyOrders() {
   const n = rows.length
   return (
     <>
+      {inline ? (
+        <button className={`tb-icon ${n ? 'has-green' : ''}`} onClick={() => setOpen(o => !o)} title="Ready to bill" aria-label="Ready to bill">
+          <UtensilsCrossed size={20} />{n > 0 && <span className="tb-badge green">{n}</span>}
+        </button>
+      ) : (
       <button className="fab-bell" onClick={() => setOpen(o => !o)} title="Ready to bill"
         style={{ position: 'fixed', right: 80, bottom: 16, zIndex: 880, width: 54, height: 54, borderRadius: 27, border: 0, background: n ? '#15803d' : '#182235', color: '#fff', fontSize: 24, cursor: 'pointer', boxShadow: '0 6px 18px rgba(0,0,0,.4)' }}>
         🍽{n > 0 && <span style={{ position: 'absolute', top: -4, right: -4, background: '#fff', color: '#15803d', borderRadius: 11, minWidth: 22, height: 22, fontSize: 12, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{n}</span>}
       </button>
+      )}
 
       {open && (
         <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 950, background: 'rgba(0,0,0,.6)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>

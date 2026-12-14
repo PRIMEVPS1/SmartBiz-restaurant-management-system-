@@ -15,12 +15,14 @@ import { useI18n } from '../../lib/i18n'
 import { useTheme } from '../../lib/theme'
 import { enabledModules, moduleForPath } from '../../lib/features'
 import { canAccess } from '../../lib/permissions'
-import IncomingOrders from '../IncomingOrders'
-import ReadyOrders from '../ReadyOrders'
+import TopBar from './TopBar'
+import PageHeader from './PageHeader'
+import AppFooter from './AppFooter'
 import IdleGuard from '../IdleGuard'
 import './AppShell.css'
 import './AppShellExtra.css'
 import './AppShellV2.css'
+import './ShellTop.css'
 
 const NAV = [
   { section: 'Main', sk: 'nav.sec.main' },
@@ -97,12 +99,15 @@ export default function AppShell() {
   const overdue = dl != null && dl < 0
   const lockIn  = overdue ? Math.max((sub?.grace_days ?? 3) + dl, 0) : null
 
-  const initials = staff?.name
-    ? staff.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()
-    : 'SB'
+  // big page heading (not on Dashboard / POS / Kitchen — they have their own layout)
+  const NO_HEADER = ['/dashboard', '/pos', '/kitchen']
+  const cur = location.pathname === '/admin'
+    ? { Icon: Crown, tk: 'nav.admin', path: '/admin' }
+    : NAV.find(i => i.path && (location.pathname === i.path || location.pathname.startsWith(i.path + '/')))
+  const showHeader = !display && allowed && !!cur && !NO_HEADER.includes(cur.path)
 
   return (
-    <div className={`shell ${sidebarOpen ? '' : 'sidebar-collapsed'} ${display ? 'display-mode' : ''} ${location.pathname.startsWith('/pos') ? 'route-pos' : ''}`}>
+    <div className={`shell ${sidebarOpen ? '' : 'sidebar-collapsed'} ${display ? 'display-mode' : ''} ${showHeader ? 'has-ph' : ''} ${location.pathname.startsWith('/pos') ? 'route-pos' : ''}`}>
       <aside className="sidebar">
         <div className="sb-head">
           <div className="sb-brand">
@@ -153,26 +158,13 @@ export default function AppShell() {
           )}
         </nav>
 
-        <div className="sb-foot">
-          <div className="sb-tools">
-            <LanguageSwitcher className="compact" />
-            <button className="theme-btn" onClick={toggleTheme} title={t('shell.theme')}
-                    aria-label={theme === 'dark' ? t('shell.light') : t('shell.dark')}>
-              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-            </button>
-          </div>
-          <div className="sb-user">
-            <div className="sb-avatar" style={{ background: staff?.avatar_color || 'var(--accent)' }}>{initials}</div>
-            <div className="sb-uinfo">
-              <div className="sb-uname">{staff?.name || 'Admin'}</div>
-              <div className="sb-urole">{staff?.role || 'owner'}</div>
-            </div>
-            <button className="sb-logout" onClick={handleLogout} title={t('nav.logout')} aria-label={t('nav.logout')}><LogOut size={17} /></button>
-          </div>
-        </div>
       </aside>
 
       <main className="main-content">
+        {!display && (
+          <TopBar staff={staff} tenant={tenant} sidebarOpen={sidebarOpen}
+                  onToggleMenu={() => setSidebarOpen(!sidebarOpen)} onLogout={handleLogout} />
+        )}
         {showBill && (
           <div style={{ background: overdue ? '#5c1a1a' : '#4a3512', color: '#fff', padding: '10px 16px', fontSize: 13, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <span>{overdue ? '⛔' : '⚠️'}</span>
@@ -184,6 +176,7 @@ export default function AppShell() {
             </span>
           </div>
         )}
+        {showHeader && <PageHeader Icon={cur.Icon} titleKey={cur.tk} descKey={'pg.' + cur.path.slice(1)} />}
         {allowed ? <Outlet /> : (
           <div className="locked-box">
             <div style={{ fontSize: 40 }}>🔒</div>
@@ -191,11 +184,10 @@ export default function AppShell() {
             <p>{t('shell.lockedSub')}</p>
           </div>
         )}
+        {!display && <AppFooter staff={staff} tenant={tenant} />}
       </main>
 
       <IdleGuard />
-      {!display && <IncomingOrders />}
-      {!display && <ReadyOrders />}
       {!sidebarOpen && <button className="sb-edge" onClick={() => setSidebarOpen(true)} aria-label={t('shell.menu')}><ChevronRight size={18} /></button>}
       {sidebarOpen && <div className="sidebar-overlay" onClick={() => setSidebarOpen(false)} />}
     </div>
