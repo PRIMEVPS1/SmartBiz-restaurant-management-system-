@@ -80,13 +80,10 @@ html:root[data-theme="light"] {
 /* POS fills the screen below the top bar */
 .route-pos .pos-wrap { height: calc(100vh - var(--gtop)); height: calc(100dvh - var(--gtop)); }
 
-/* ── footer + report pill ── */
+/* ── footer ── */
 .app-foot { margin-top: auto; padding: 18px 20px 22px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 10px; font-size: 12.5px; color: var(--t2); text-align: center; }
 .app-foot i { font-style: normal; opacity: .5; }
 .app-foot button { border: 0; background: none; color: var(--t2); font: inherit; cursor: pointer; padding: 0; text-decoration: underline; text-underline-offset: 3px; }
 .app-foot button:hover { color: var(--accent); }
-.report-pill { position: fixed; right: 16px; bottom: 16px; z-index: 260; display: inline-flex; align-items: center; gap: 7px; padding: 10px 16px; border-radius: 22px; background: #facc15; color: #1c1400; font-size: 13px; font-weight: 800; text-decoration: none; box-shadow: 0 8px 22px rgba(0,0,0,.35); }
-.report-pill:hover { background: #fde047; }
-@media (max-width: 768px) { .report-pill { bottom: 78px; padding: 10px 12px; } .report-pill span { display: none; } }
-.route-pos .app-foot, .route-pos .report-pill { display: none; }
-@media print { .gtop, .ph, .app-foot, .report-pill { display: none !important; } }
+.route-pos .app-foot { display: none; }
+@media print { .gtop, .ph, .app-foot { display: none !important; } }

@@ -136,7 +136,10 @@ export async function markSyncError(syncId, error) {
 // ─── OFFLINE-AWARE WRITE ─────────────────────────────────
 // Use this for all writes — works online AND offline
 
+const JOIN_KEYS = ['order_items', 'restaurant_tables', 'menu_items', 'orders']   // nested rows from select('*, x(*)') are not columns
 export async function offlineWrite(store, operation, record, supabaseTable) {
+  record = { ...record }
+  for (const k of JOIN_KEYS) if (k !== store && k in record && typeof record[k] === 'object') delete record[k]
   // Always write to local IndexedDB first
   if (operation !== 'DELETE') {
     record.synced = false

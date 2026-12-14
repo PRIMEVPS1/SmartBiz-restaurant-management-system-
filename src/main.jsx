@@ -3,6 +3,7 @@ import { showCrash } from './lib/crashScreen'
 import { Component, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './lib/theme'
+import './lib/dragReport'
 import App from './App'
 import './index.css'
 

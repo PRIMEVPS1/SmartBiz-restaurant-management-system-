@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase'
 import { localGetAll, localPut, offlineWrite } from '../lib/offlineDB'
 import { useStore } from '../store/useStore'
 import { isOnline } from '../lib/supabase'
+import { pushPendingChanges } from '../lib/syncEngine'
 import { calcTotals, vatOn, fxLines } from '../lib/pricing'
 import { consumeByRecipe } from '../lib/inventoryEngine'
 import { agentAlive, agentPrint } from '../lib/printAgent'
@@ -254,6 +255,7 @@ export default function BillingPage() {
       const updated = { ...order, status: 'billed', updated_at: new Date().toISOString() }
       await offlineWrite('orders', 'UPDATE', updated, 'orders')
       await releaseTable()
+      pushPendingChanges()
       toast.success('✅ Split bill settled!')
       setSplitModal(false)
       navigate('/tables')
@@ -281,6 +283,7 @@ export default function BillingPage() {
       const updated = { ...order, status: 'billed', updated_at: new Date().toISOString() }
       await offlineWrite('orders', 'UPDATE', updated, 'orders')
       await releaseTable()
+      pushPendingChanges()
       toast.success('✅ Bill settled!')
       navigate('/tables')
     } catch(e) { toast.error('Settlement failed') }

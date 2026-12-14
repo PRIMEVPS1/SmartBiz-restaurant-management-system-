@@ -24,9 +24,16 @@ export async function pushPendingChanges() {
         let error = null
 
         if (item.operation === 'INSERT' || item.operation === 'UPDATE') {
-          const { error: e } = await supabase
-            .from(item.table_name)
-            .upsert(item.payload, { onConflict: 'id' })
+          let payload = { ...item.payload }
+          for (const k of ['order_items', 'restaurant_tables', 'menu_items']) if (k !== item.table_name && typeof payload[k] === 'object') delete payload[k]
+          let e = null
+          for (let attempt = 0; attempt < 8; attempt++) {
+            const r = await supabase.from(item.table_name).upsert(payload, { onConflict: 'id' })
+            e = r.error
+            const m = e && /Could not find the '([^']+)' column/.exec(e.message || '')
+            if (m && m[1] in payload) { delete payload[m[1]]; continue }   // unknown column → drop it and try again
+            break
+          }
           error = e
         } else if (item.operation === 'DELETE') {
           const { error: e } = await supabase
