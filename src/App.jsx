@@ -29,6 +29,7 @@ import CashDrawerPage   from './pages/CashDrawerPage'
 import CustomerMenu     from './pages/GuestMenuPage'
 import RegisterPage     from './pages/RegisterPage'
 import AdminPage        from './pages/AdminPage'
+import LegalPage        from './pages/LegalPage'
 import InstallPrompt    from './components/InstallPrompt'
 import LockedScreen     from './components/LockedScreen'
 import { canAccess, homeFor } from './lib/permissions'
@@ -147,6 +148,8 @@ export default function App() {
       <Routes>
         <Route path="/login"          element={<LoginPage />} />
         <Route path="/register"       element={<RegisterPage />} />
+        <Route path="/terms"          element={<LegalPage kind="terms" />} />
+        <Route path="/privacy"        element={<LegalPage kind="privacy" />} />
         <Route path="/admin"          element={<ProtectedRoute ready={ready} isAdmin={isAdmin} requireTenant={false}><AdminPage /></ProtectedRoute>} />
         <Route path="/menu/:qrToken"  element={<CustomerMenu />} />
         <Route path="/" element={

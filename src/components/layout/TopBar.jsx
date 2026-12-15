@@ -1,7 +1,7 @@
 // src/components/layout/TopBar.jsx — global top bar: ☰ menu · EN|සිං|த · theme · 🔔 incoming · 🍽 ready · avatar menu
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Menu, Sun, Moon, ChevronDown, Settings, LogOut } from 'lucide-react'
+import { Menu, Sun, Moon, ChevronDown, Settings, LogOut, User } from 'lucide-react'
 import LanguageSwitcher from '../LanguageSwitcher'
 import IncomingOrders from '../IncomingOrders'
 import ReadyOrders from '../ReadyOrders'
@@ -43,7 +43,7 @@ export default function TopBar({ staff, tenant, sidebarOpen, onToggleMenu, onLog
       <ReadyOrders inline />
       <div className="tb-user" ref={box}>
         <button className="tb-avatar-btn" onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open}>
-          <span className="tb-avatar" style={{ background: staff?.avatar_color || 'var(--accent)' }}>{initials}</span>
+          <span className="tb-avatar" title={initials}><User size={24} /></span>
           <ChevronDown size={16} className="tb-chev" />
         </button>
         {open && (

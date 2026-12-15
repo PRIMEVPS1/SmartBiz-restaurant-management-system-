@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useStore } from '../store/useStore'
 import toast from 'react-hot-toast'
+import { useTr } from '../lib/tr'
 import { BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts'
 import './ReportsPage.css'
 
@@ -14,7 +15,9 @@ const RANGES = [
 const COLORS = ['#29b6f6','#10b981','#60a5fa','#a78bfa','#fb923c','#f43f5e']
 
 export default function ReportsPage() {
+  const { L } = useTr()
   const { tenant } = useStore()
+  const rangeLabel = id => ({ '7d': L('7 Days', 'දින 7', '7 நாட்கள்'), '30d': L('30 Days', 'දින 30', '30 நாட்கள்'), '90d': L('90 Days', 'දින 90', '90 நாட்கள்') })[id]
   const [range,   setRange]   = useState('7d')
   const [loading, setLoading] = useState(true)
   const [bills,   setBills]   = useState([])
@@ -70,7 +73,7 @@ export default function ReportsPage() {
   // ── Stats ──
   const totalRevenue = bills.reduce((s,b)=>s+Number(b.total),0)
   const totalOrders   = orders.length
-  const avgOrder      = totalOrders > 0 ? totalRevenue/bills.length : 0
+  const avgOrder      = bills.length > 0 ? totalRevenue/bills.length : 0
   const completedOrders = orders.filter(o=>o.status==='billed').length
 
   function exportCSV() {
@@ -84,7 +87,7 @@ export default function ReportsPage() {
     const a = document.createElement('a')
     a.href = url; a.download = `smartbiz-report-${range}.csv`; a.click()
     URL.revokeObjectURL(url)
-    toast.success('CSV exported!')
+    toast.success(L('CSV exported!', 'CSV අපනයනය කළා!', 'CSV ஏற்றுமதி செய்யப்பட்டது!'))
   }
 
   const tooltipStyle = { background:'#151a24', border:'1px solid rgba(255,255,255,0.11)', borderRadius:8, fontSize:12, color:'#f0f4ff' }
@@ -92,37 +95,37 @@ export default function ReportsPage() {
   return (
     <div className="page-wrap">
       <div className="topbar">
-        <div className="topbar-title">Reports & Analytics</div>
+        <div className="topbar-title">{L('Reports & Analytics', 'වාර්තා සහ විශ්ලේෂණ', 'அறிக்கைகள் & பகுப்பாய்வு')}</div>
         <div style={{display:'flex',gap:8}}>
           <button className="btn" onClick={load} disabled={loading}>🔄</button>
-          <button className="btn" onClick={exportCSV}>⬇️ Export CSV</button>
+          <button className="btn" onClick={exportCSV}>{L('⬇️ Export CSV', '⬇️ CSV අපනයනය', '⬇️ CSV ஏற்றுமதி')}</button>
         </div>
       </div>
 
       <div className="rep-range-row">
         {RANGES.map(r => (
-          <button key={r.id} className={`pill ${range===r.id?'active':''}`} onClick={()=>setRange(r.id)}>{r.label}</button>
+          <button key={r.id} className={`pill ${range===r.id?'active':''}`} onClick={()=>setRange(r.id)}>{rangeLabel(r.id)}</button>
         ))}
       </div>
 
       <div className="rep-body">
         {/* Stats */}
         <div className="mn-stats" style={{padding:0,marginBottom:20}}>
-          <div className="mn-stat green"><span className="mn-stat-val">Rs.{totalRevenue>=1000?(totalRevenue/1000).toFixed(1)+'K':totalRevenue.toFixed(0)}</span><span className="mn-stat-lbl">Total Revenue</span></div>
-          <div className="mn-stat blue"><span className="mn-stat-val">{totalOrders}</span><span className="mn-stat-lbl">Total Orders</span></div>
-          <div className="mn-stat amber"><span className="mn-stat-val">Rs.{avgOrder.toFixed(0)}</span><span className="mn-stat-lbl">Avg Order Value</span></div>
-          <div className="mn-stat"><span className="mn-stat-val">{completedOrders}</span><span className="mn-stat-lbl">Completed</span></div>
+          <div className="mn-stat green"><span className="mn-stat-val">Rs.{totalRevenue>=1000?(totalRevenue/1000).toFixed(1)+'K':totalRevenue.toFixed(0)}</span><span className="mn-stat-lbl">{L('Total Revenue', 'මුළු ආදායම', 'மொத்த வருமானம்')}</span></div>
+          <div className="mn-stat blue"><span className="mn-stat-val">{totalOrders}</span><span className="mn-stat-lbl">{L('Total Orders', 'මුළු ඇණවුම්', 'மொத்த ஆர்டர்கள்')}</span></div>
+          <div className="mn-stat amber"><span className="mn-stat-val">Rs.{avgOrder.toFixed(0)}</span><span className="mn-stat-lbl">{L('Avg Order Value', 'සාමාන්‍ය ඇණවුම් වටිනාකම', 'சராசரி ஆர்டர் மதிப்பு')}</span></div>
+          <div className="mn-stat"><span className="mn-stat-val">{completedOrders}</span><span className="mn-stat-lbl">{L('Completed', 'සම්පූර්ණ', 'முடிந்தவை')}</span></div>
         </div>
 
         {loading ? (
-          <div className="mn-loading">Loading reports...</div>
+          <div className="mn-loading">{L('Loading reports...', 'වාර්තා load වෙමින්...', 'ஏற்றப்படுகிறது...')}</div>
         ) : (
           <div className="rep-grid">
             {/* Revenue trend */}
             <div className="card rep-chart-card span-2">
-              <div className="card-head"><div className="card-title">📈 Revenue Trend</div></div>
+              <div className="card-head"><div className="card-title">{L('📈 Revenue Trend', '📈 ආදායම් ප්‍රවණතාව', '📈 வருமானப் போக்கு')}</div></div>
               <div className="card-body" style={{height:260}}>
-                {revenueData.length === 0 ? <div className="mn-empty-sub" style={{textAlign:'center',paddingTop:80}}>No revenue data yet</div> : (
+                {revenueData.length === 0 ? <div className="mn-empty-sub" style={{textAlign:'center',paddingTop:80}}>{L('No revenue data yet', 'තවම ආදායම් දත්ත නැත', 'வருமானத் தரவு இல்லை')}</div> : (
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={revenueData}>
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
@@ -138,9 +141,9 @@ export default function ReportsPage() {
 
             {/* Top items */}
             <div className="card rep-chart-card">
-              <div className="card-head"><div className="card-title">🍜 Top Selling Items</div></div>
+              <div className="card-head"><div className="card-title">{L('🍜 Top Selling Items', '🍜 වැඩිපුර විකුණූ අයිතම', '🍜 அதிகம் விற்றவை')}</div></div>
               <div className="card-body" style={{height:260}}>
-                {topItems.length === 0 ? <div className="mn-empty-sub" style={{textAlign:'center',paddingTop:80}}>No item data yet</div> : (
+                {topItems.length === 0 ? <div className="mn-empty-sub" style={{textAlign:'center',paddingTop:80}}>{L('No item data yet', 'තවම අයිතම දත්ත නැත', 'பொருள் தரவு இல்லை')}</div> : (
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={topItems} layout="vertical" margin={{left:10}}>
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
@@ -156,9 +159,9 @@ export default function ReportsPage() {
 
             {/* Order types */}
             <div className="card rep-chart-card">
-              <div className="card-head"><div className="card-title">📋 Order Types</div></div>
+              <div className="card-head"><div className="card-title">{L('📋 Order Types', '📋 ඇණවුම් වර්ග', '📋 ஆர்டர் வகைகள்')}</div></div>
               <div className="card-body" style={{height:260}}>
-                {typeData.length === 0 ? <div className="mn-empty-sub" style={{textAlign:'center',paddingTop:80}}>No order data yet</div> : (
+                {typeData.length === 0 ? <div className="mn-empty-sub" style={{textAlign:'center',paddingTop:80}}>{L('No order data yet', 'තවම ඇණවුම් දත්ත නැත', 'ஆர்டர் தரவு இல்லை')}</div> : (
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie data={typeData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label={({name,value})=>`${name}: ${value}`}>
@@ -173,9 +176,9 @@ export default function ReportsPage() {
 
             {/* Payment methods */}
             <div className="card rep-chart-card span-2">
-              <div className="card-head"><div className="card-title">💳 Payment Methods</div></div>
+              <div className="card-head"><div className="card-title">{L('💳 Payment Methods', '💳 ගෙවීම් ක්‍රම', '💳 கட்டண முறைகள்')}</div></div>
               <div className="card-body" style={{height:240}}>
-                {payData.length === 0 ? <div className="mn-empty-sub" style={{textAlign:'center',paddingTop:80}}>No payment data yet</div> : (
+                {payData.length === 0 ? <div className="mn-empty-sub" style={{textAlign:'center',paddingTop:80}}>{L('No payment data yet', 'තවම ගෙවීම් දත්ත නැත', 'கட்டணத் தரவு இல்லை')}</div> : (
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={payData}>
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />

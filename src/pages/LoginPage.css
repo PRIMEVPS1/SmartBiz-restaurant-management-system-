@@ -71,6 +71,8 @@
 .lf-links { display: flex; justify-content: center; align-items: center; gap: 10px; margin: 2px 0; }
 .lf-links button { background: none; border: 0; padding: 4px 2px; color: rgba(255,255,255,.92); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .lf-links button:hover { color: #fff; }
+.lf-links a { padding: 4px 2px; color: rgba(255,255,255,.92); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.lf-links a:hover { color: #fff; }
 .lf-links span { opacity: .4; }
 .lf-build { margin-top: 2px; font-size: 11px; opacity: .65; letter-spacing: .3px; }
 

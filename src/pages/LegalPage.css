@@ -1,0 +1,35 @@
+/* src/pages/LegalPage.css — public legal pages (theme aware) */
+.lg-page { min-height: 100vh; background: var(--bg); color: var(--text); }
+.lg-head { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 20px; height: 64px; background: var(--s1); border-bottom: 1px solid var(--border); }
+.lg-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); }
+.lg-logo { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #29b6f6, #0277bd); }
+.lg-name { font-weight: 800; font-size: 17px; letter-spacing: -.3px; }
+.lg-tag { font-size: 12px; font-weight: 700; letter-spacing: 1.5px; color: #0288d1; }
+.lg-mail { display: flex; align-items: center; gap: 8px; color: var(--t2); text-decoration: none; font-size: 13.5px; min-width: 0; }
+.lg-mail span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-main { max-width: 860px; margin: 0 auto; padding: 22px 20px 40px; }
+.lg-top-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
+.lg-back { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--border2); background: transparent; color: var(--t2); font: inherit; font-size: 13.5px; cursor: pointer; }
+.lg-back:hover { color: var(--accent); border-color: var(--accent); }
+.lg-badge { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 22px; background: var(--s1); border: 1px solid var(--border2); color: #0288d1; font-size: 13px; font-weight: 700; letter-spacing: .5px; }
+.lg-main h1 { margin: 22px 0 8px; font-size: clamp(30px, 7vw, 46px); line-height: 1.1; letter-spacing: -1px; font-weight: 800; }
+.lg-sub { color: var(--t2); font-size: 16px; line-height: 1.5; }
+.lg-meta { display: flex; gap: 36px; margin: 24px 0 26px; flex-wrap: wrap; }
+.lg-meta small { display: block; color: var(--t2); font-size: 14px; margin-bottom: 4px; }
+.lg-meta b { font-size: 16px; font-weight: 600; }
+.lg-card { background: var(--s1); border: 1px solid var(--border); border-radius: 28px; padding: 26px 24px; margin-bottom: 18px; }
+.lg-toc h3 { font-size: 19px; margin-bottom: 14px; }
+.lg-toc ol { list-style: none; display: flex; flex-direction: column; gap: 10px; padding: 0; }
+.lg-toc a { color: var(--t2); text-decoration: none; font-size: 15.5px; }
+.lg-toc a:hover { color: var(--accent); }
+.lg-body { padding-top: 14px; }
+.lg-body section { padding: 22px 0 8px; scroll-margin-top: 80px; }
+.lg-body section + section { border-top: 1px solid var(--border); }
+.lg-body h2 { font-size: 23px; font-weight: 700; letter-spacing: -.4px; margin-bottom: 14px; }
+.lg-body p { color: var(--t2); font-size: 16px; line-height: 1.75; margin-bottom: 12px; }
+.lg-body ul { padding-left: 26px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px; }
+.lg-body li { color: var(--t2); font-size: 16px; line-height: 1.7; }
+.lg-foot { display: flex; justify-content: space-between; align-items: center; padding: 20px 4px 0; border-top: 1px solid var(--border); color: var(--t2); font-size: 15px; }
+.lg-foot a { color: var(--t2); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+.lg-foot a:hover { color: var(--accent); }
+@media (max-width: 560px) { .lg-mail span { max-width: 190px; } .lg-card { padding: 22px 18px; border-radius: 26px; } .lg-head { padding: 0 14px; } }
