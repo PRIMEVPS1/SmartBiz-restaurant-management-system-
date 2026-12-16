@@ -1,11 +1,10 @@
 // src/components/layout/TopBar.jsx — global top bar: ☰ menu · EN|සිං|த · theme · 🔔 incoming · 🍽 ready · avatar menu
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Menu, Sun, Moon, ChevronDown, Settings, LogOut, User } from 'lucide-react'
+import { Menu, Sun, Moon, ChevronDown, Settings, LogOut } from 'lucide-react'
 import LanguageSwitcher from '../LanguageSwitcher'
 import IncomingOrders from '../IncomingOrders'
 import ReadyOrders from '../ReadyOrders'
-import NewOrderAlarm from '../NewOrderAlarm'
 import { useI18n } from '../../lib/i18n'
 import { useTheme } from '../../lib/theme'
 import { canAccess } from '../../lib/permissions'
@@ -38,12 +37,11 @@ export default function TopBar({ staff, tenant, sidebarOpen, onToggleMenu, onLog
               aria-label={theme === 'dark' ? t('shell.light') : t('shell.dark')}>
         {theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
       </button>
-      <NewOrderAlarm />
       <IncomingOrders inline />
       <ReadyOrders inline />
       <div className="tb-user" ref={box}>
         <button className="tb-avatar-btn" onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open}>
-          <span className="tb-avatar" title={initials}><User size={24} /></span>
+          <span className="tb-avatar" style={{ background: staff?.avatar_color || 'var(--accent)' }}>{initials}</span>
           <ChevronDown size={16} className="tb-chev" />
         </button>
         {open && (

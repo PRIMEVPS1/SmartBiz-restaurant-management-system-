@@ -37,15 +37,7 @@ export default function ReadyOrders({ inline = false }) {
       .select('id, order_number, type, status, updated_at, restaurant_tables(number)')
       .eq('tenant_id', tenant.id).in('status', touchless ? ['pending', 'preparing', 'ready', 'served'] : ['ready', 'served']).order('updated_at', { ascending: true }).limit(60)
     if (error) return
-    let list = data || []
-    if (list.length) {      // already paid but the status never reached the server → hide and fix
-      const { data: paid } = await supabase.from('bills').select('order_id').in('order_id', list.map(o => o.id)).eq('payment_status', 'paid')
-      const paidIds = new Set((paid || []).map(b => b.order_id))
-      if (paidIds.size) {
-        list = list.filter(o => !paidIds.has(o.id))
-        supabase.from('orders').update({ status: 'billed' }).in('id', [...paidIds]).then(() => {})
-      }
-    }
+    const list = data || []
     const nowReady = list.filter(o => o.status === 'ready')
     if (seenReady.current) {
       const fresh = nowReady.filter(o => !seenReady.current.has(o.id))

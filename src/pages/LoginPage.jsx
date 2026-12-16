@@ -6,7 +6,7 @@ import toast from 'react-hot-toast'
 import { supabase } from '../lib/supabase'
 import LogoMark from '../components/Logo'
 import LanguageSwitcher from '../components/LanguageSwitcher'
-import { Link } from 'react-router-dom'
+import LegalModal from '../components/LegalModal'
 import { useI18n } from '../lib/i18n'
 import './LoginPage.css'
 
@@ -105,15 +105,16 @@ export default function LoginPage() {
         <footer className="login-footer">
           <div>{t('login.contact')} info.smartbizsoftwares@gmail.com</div>
           <div className="lf-links">
-            <Link to="/terms">{t('login.terms')}</Link>
+            <button type="button" onClick={() => setLegal('terms')}>{t('login.terms')}</button>
             <span>|</span>
-            <Link to="/privacy">{t('login.privacy')}</Link>
+            <button type="button" onClick={() => setLegal('privacy')}>{t('login.privacy')}</button>
           </div>
           <div>© {new Date().getFullYear()} SmartBiz Software Solutions. {t('login.rights')}</div>
           <div className="lf-build">{t('login.build')} {BUILD_NO}{BUILD_DATE ? ` · ${BUILD_DATE}` : ''}</div>
         </footer>
       </main>
 
+      <LegalModal kind={legal} onClose={() => setLegal(null)} />
     </div>
   )
 }
