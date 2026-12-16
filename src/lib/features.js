@@ -15,6 +15,7 @@ export const MODULES = [
   { key: 'cash-drawer', label: 'Cash Drawer' },
   { key: 'voids',       label: 'Void & Refunds' },
   { key: 'reports',     label: 'Reports' },
+  { key: 'online',      label: 'Online Orders (pickup / delivery)' },
   { key: 'settings',    label: 'Settings',         locked: true },
 ]
 const ALL  = MODULES.map(m => m.key)

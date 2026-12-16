@@ -1,6 +1,6 @@
 // src/pages/SettingsPage.jsx — settings for any size of business (EN / සිං / த)
 import { useEffect, useMemo, useState } from 'react'
-import { Building2, Sparkles, Receipt, Globe, ChefHat, ShieldCheck, Gem, Info, Plus, Trash2, Check, Upload, Store, Wine, Hotel, Crown } from 'lucide-react'
+import { Building2, Sparkles, Receipt, Globe, ChefHat, ShieldCheck, Gem, Info, Plus, Trash2, Check, Upload, Store, Wine, Hotel, Crown, ShoppingBag, Copy, ExternalLink } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useStore } from '../store/useStore'
 import toast from 'react-hot-toast'
@@ -8,6 +8,8 @@ import './SettingsPage.css'
 import { INV_MODES } from '../lib/inventoryEngine'
 import { calcTotals, fxLines } from '../lib/pricing'
 import { useI18n } from '../lib/i18n'
+import { useTr } from '../lib/tr'
+import { enabledModules } from '../lib/features'
 
 const CURRENCIES = ['LKR', 'USD', 'EUR', 'GBP', 'INR']
 const FX_CHOICES = ['USD', 'EUR', 'GBP', 'AUD', 'INR', 'CNY', 'RUB', 'JPY', 'AED']
@@ -17,6 +19,7 @@ const SECTIONS = [
   { id: 'billing',  Icon: Receipt,    tk: 'st.sec.billing' },
   { id: 'tourist',  Icon: Globe,      tk: 'st.sec.tourist' },
   { id: 'kitchen',  Icon: ChefHat,    tk: 'st.sec.kitchen' },
+  { id: 'online',   Icon: ShoppingBag, tk: 'st.sec.online' },
   { id: 'security', Icon: ShieldCheck, tk: 'st.sec.security' },
   { id: 'plan',     Icon: Gem,        tk: 'st.sec.plan' },
   { id: 'about',    Icon: Info,       tk: 'st.sec.about' },
@@ -36,6 +39,8 @@ const BLANK = {
   order_accept_mode: 'auto', idle_logout_minutes: 15,
   kds_kitchen_touch: true, kds_bar_touch: true, kds_warn_min: 10, kds_urgent_min: 20,
   business_type: 'restaurant', display_currencies: [], extra_levies: [],
+  online_enabled: false, online_pickup: true, online_delivery: true, online_card_ok: true,
+  online_delivery_fee: 0, online_min_order: 0, online_prep_min: 30,
 }
 const fromTenant = tn => ({
   ...BLANK,
@@ -48,6 +53,8 @@ const fromTenant = tn => ({
   kds_kitchen_touch: tn.kds_kitchen_touch !== false, kds_bar_touch: tn.kds_bar_touch !== false,
   kds_warn_min: tn.kds_warn_min ?? 10, kds_urgent_min: tn.kds_urgent_min ?? 20,
   business_type: tn.business_type || 'restaurant',
+  online_enabled: !!tn.online_enabled, online_pickup: tn.online_pickup !== false, online_delivery: tn.online_delivery !== false, online_card_ok: tn.online_card_ok !== false,
+  online_delivery_fee: tn.online_delivery_fee ?? 0, online_min_order: tn.online_min_order ?? 0, online_prep_min: tn.online_prep_min ?? 30,
   display_currencies: Array.isArray(tn.display_currencies) ? tn.display_currencies.map(c => ({ code: c.code, rate: c.rate })) : [],
   extra_levies: Array.isArray(tn.extra_levies) ? tn.extra_levies.map(l => ({ name: l.name, rate: l.rate, compound: l.compound !== false })) : [],
 })
@@ -72,7 +79,9 @@ function Switch({ checked, onChange, disabled, label }) {
 export default function SettingsPage() {
   const { tenant, setTenant, staff } = useStore()
   const { t } = useI18n()
+  const { L } = useTr()
   const [tab, setTab] = useState('business')
+  const modOnline = enabledModules(tenant).has('online')
   const [form, setForm] = useState(BLANK)
   const [initial, setInitial] = useState(JSON.stringify(BLANK))
   const [uploading, setUploading] = useState(false)
@@ -106,6 +115,7 @@ export default function SettingsPage() {
         service_charge: Number(form.service_charge), tax_rate: Number(form.tax_rate),
         corkage_fee: Number(form.corkage_fee || 0), receipt_width: Number(form.receipt_width),
         kds_warn_min: Number(form.kds_warn_min) || 10, kds_urgent_min: Number(form.kds_urgent_min) || 20,
+        online_delivery_fee: Number(form.online_delivery_fee) || 0, online_min_order: Number(form.online_min_order) || 0, online_prep_min: Number(form.online_prep_min) || 30,
         display_currencies: cleanCur, extra_levies: cleanLev,
       }
       if (JSON.stringify(cleanCur) !== JSON.stringify(fromTenant(tenant).display_currencies.map(c => ({ code: c.code, rate: Number(c.rate) || 0 })))) payload.currencies_updated_at = new Date().toISOString()
@@ -203,7 +213,7 @@ export default function SettingsPage() {
 
       <div className="st-layout">
         <nav className="st-nav">
-          {SECTIONS.map(s => (
+          {SECTIONS.filter(s => s.id !== 'online' || modOnline).map(s => (
             <button key={s.id} className={`st-nav-item ${tab === s.id ? 'active' : ''}`} onClick={() => setTab(s.id)}>
               <s.Icon size={18} /> <span>{t(s.tk)}</span>
             </button>
@@ -398,6 +408,42 @@ export default function SettingsPage() {
               </div>
             </div>
           </>)}
+
+          {tab === 'online' && modOnline && (
+            <div className="card st-card">
+              <div className="card-head"><div className="card-title">🛍️ {L('Online ordering', 'ඔන්ලයින් ඇණවුම්', 'ஆன்லைன் ஆர்டர்')}</div></div>
+              <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <Switch checked={form.online_enabled} onChange={v => set('online_enabled', v)} disabled={dis}
+                        label={L('Accept online orders', 'ඔන්ලයින් ඇණවුම් භාර ගන්න', 'ஆன்லைன் ஆர்டர்களை ஏற்கவும்')} />
+                <Switch checked={form.online_pickup} onChange={v => set('online_pickup', v)} disabled={dis}
+                        label={L('Pickup', 'Pickup (රැගෙන යාම)', 'பிக்கப்')} />
+                <Switch checked={form.online_delivery} onChange={v => set('online_delivery', v)} disabled={dis}
+                        label={L('Delivery', 'Delivery (ගෙදරටම)', 'டெலிவரி')} />
+                <Switch checked={form.online_card_ok} onChange={v => set('online_card_ok', v)} disabled={dis}
+                        label={L('Card machine at pickup / delivery', 'Pickup / Delivery වලදී card machine එකෙන් ගෙවීම', 'பிக்கப் / டெலிவரியில் கார்டு இயந்திரம்')} />
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+                  <Field label={L('Delivery fee', 'Delivery ගාස්තුව', 'டெலிவரி கட்டணம்')}>
+                    <input className="mn-input" type="number" min="0" value={form.online_delivery_fee} onChange={e => set('online_delivery_fee', e.target.value)} disabled={dis} />
+                  </Field>
+                  <Field label={L('Minimum order', 'අවම ඇණවුම', 'குறைந்தபட்ச ஆர்டர்')}>
+                    <input className="mn-input" type="number" min="0" value={form.online_min_order} onChange={e => set('online_min_order', e.target.value)} disabled={dis} />
+                  </Field>
+                  <Field label={L('Preparation time (min)', 'සූදානම් කාලය (මිනි.)', 'தயாரிப்பு நேரம் (நிமி.)')}>
+                    <input className="mn-input" type="number" min="5" value={form.online_prep_min} onChange={e => set('online_prep_min', e.target.value)} disabled={dis} />
+                  </Field>
+                </div>
+                <Field label={L('Your online ordering link', 'ඔබේ ඔන්ලයින් ඇණවුම් link එක', 'உங்கள் ஆன்லைன் ஆர்டர் இணைப்பு')}
+                       hint={L('Put this link on Facebook, WhatsApp and Google. Customers need no account. Save the settings first.', 'මෙම link එක Facebook, WhatsApp සහ Google වල දාන්න. ගනුදෙනුකරුවන්ට ගිණුමක් අවශ්‍ය නෑ. මුලින් settings සුරකින්න.', 'இந்த இணைப்பை Facebook, WhatsApp, Google-இல் வையுங்கள். வாடிக்கையாளர்களுக்குக் கணக்கு தேவையில்லை. முதலில் அமைப்புகளைச் சேமிக்கவும்.')}>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <input className="mn-input" readOnly style={{ flex: 1, minWidth: 200 }} value={`${window.location.origin}/order/${form.slug}`} />
+                    <button type="button" className="btn btn-ghost" onClick={() => { navigator.clipboard?.writeText(`${window.location.origin}/order/${form.slug}`); toast.success(L('Link copied', 'Link එක copy කළා', 'இணைப்பு நகலெடுக்கப்பட்டது')) }}><Copy size={16} /> {L('Copy', 'Copy', 'நகல்')}</button>
+                    <a className="btn btn-ghost" href={`/order/${form.slug}`} target="_blank" rel="noreferrer"><ExternalLink size={16} /> {L('Open', 'විවෘත කරන්න', 'திற')}</a>
+                  </div>
+                </Field>
+                <div className="st-hint">💳 {L('Customers choose cash or card machine at the door. Online card payment (PayHere etc.) can be added later with a payment gateway account.', 'ගනුදෙනුකරුවන්ට cash හෝ ගෙදර/ගබඩාවේදී card machine එකෙන් ගෙවන්න පුළුවන්. ඔන්ලයින් card ගෙවීම (PayHere ආදිය) පසුව payment gateway ගිණුමක් එක්ක එක් කළ හැක.', 'வாடிக்கையாளர்கள் பணம் அல்லது வாசலில் கார்டு இயந்திரம் மூலம் செலுத்தலாம். ஆன்லைன் கார்டு கட்டணம் (PayHere போன்றவை) பின்னர் payment gateway கணக்குடன் சேர்க்கலாம்.')}</div>
+              </div>
+            </div>
+          )}
 
           {tab === 'security' && (
             <div className="card st-card">
