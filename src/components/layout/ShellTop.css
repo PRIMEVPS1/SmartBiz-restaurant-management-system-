@@ -91,4 +91,4 @@ html:root[data-theme="light"] .lang-sw.tb button.on { background: #0f172a; borde
 .app-foot button { border: 0; background: none; color: var(--t2); font: inherit; cursor: pointer; padding: 0; text-decoration: underline; text-underline-offset: 3px; }
 .app-foot button:hover { color: var(--accent); }
 .route-pos .app-foot { display: none; }
-@media print { .gtop, .ph, .app-foot { display: none !important; } }
+@media print { .gtop, .ph, .app-foot, .sb-report-btn { display: none !important; } }

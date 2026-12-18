@@ -29,6 +29,7 @@ function place(el, x, y) {
 
 function attach(el) {
   done.add(el)
+  el.classList.add('sb-report-btn')   // print CSS hides this class (see ShellTop.css)
   el.style.touchAction = 'none'
   el.style.userSelect = 'none'
   el.setAttribute('draggable', 'false')
@@ -63,6 +64,38 @@ function attach(el) {
 function scan(root) {
   const list = root === document.body ? Array.from(document.body.children) : [root]
   list.forEach(el => { if (looksLikeIt(el)) attach(el) })
+}
+
+// ── Never print the Report button on bills / KOT / QR sheets ──
+// Hide every fixed-position element that sits directly in <body> (except the printable portals) while printing.
+const hiddenForPrint = []
+function hideForPrint() {
+  if (hiddenForPrint.length) return
+  Array.from(document.body.children).forEach(el => {
+    if (!(el instanceof HTMLElement)) return
+    if (el.id === 'root' || el.tagName === 'SCRIPT' || el.tagName === 'STYLE') return
+    if (el.classList.contains('print-receipt') || el.classList.contains('qr-sheet')) return
+    if (el.querySelector('.print-receipt, .qr-sheet')) return
+    const isReport = el.classList.contains('sb-report-btn') || getComputedStyle(el).position === 'fixed'
+    if (!isReport) return
+    hiddenForPrint.push([el, el.style.getPropertyValue('display'), el.style.getPropertyPriority('display')])
+    el.style.setProperty('display', 'none', 'important')
+  })
+}
+function showAfterPrint() {
+  while (hiddenForPrint.length) {
+    const [el, v, pr] = hiddenForPrint.pop()
+    if (v) el.style.setProperty('display', v, pr); else el.style.removeProperty('display')
+  }
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeprint', hideForPrint)
+  window.addEventListener('afterprint', showAfterPrint)
+  try {
+    const mq = window.matchMedia('print')
+    const onMq = e => { if (e.matches) hideForPrint(); else showAfterPrint() }
+    if (mq.addEventListener) mq.addEventListener('change', onMq); else if (mq.addListener) mq.addListener(onMq)
+  } catch { /* ignore */ }
 }
 
 if (typeof document !== 'undefined') {
