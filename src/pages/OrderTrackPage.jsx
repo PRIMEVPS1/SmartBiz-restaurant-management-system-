@@ -1,7 +1,7 @@
 // src/pages/OrderTrackPage.jsx — public order tracking (/track/<token>): Received → Preparing → Ready → Completed
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { CheckCircle2, ChefHat, PackageCheck, ClipboardCheck, XCircle } from 'lucide-react'
+import { CheckCircle2, ChefHat, PackageCheck, ClipboardCheck, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import LanguageSwitcher from '../components/LanguageSwitcher'
 import { useTr } from '../lib/tr'
@@ -46,7 +46,7 @@ export default function OrderTrackPage() {
       </header>
       <div className="oo-body" style={{ maxWidth: 560 }}>
         {stage === -1 ? (
-          <div className="oo-track-cancel"><XCircle size={40} /><h2>{L('Order cancelled', 'ඇණවුම අවලංගුයි', 'ஆர்டர் ரத்து')}</h2><p>{L('Please contact the restaurant.', 'අවන්හලට අමතන්න.', 'உணவகத்தைத் தொடர்புகொள்ளவும்.')}</p></div>
+          <div className="oo-track-cancel"><X size={40} /><h2>{L('Order cancelled', 'ඇණවුම අවලංගුයි', 'ஆர்டர் ரத்து')}</h2><p>{L('Please contact the restaurant.', 'අවන්හලට අමතන්න.', 'உணவகத்தைத் தொடர்புகொள்ளவும்.')}</p></div>
         ) : (
           <>
             <h2 className="oo-track-h">{stage >= 3 ? L('Thank you! Enjoy your meal 🎉', 'ස්තූතියි! රසවිඳින්න 🎉', 'நன்றி! சுவைத்து மகிழுங்கள் 🎉') : `${L('Hi', 'ආයුබෝවන්', 'வணக்கம்')} ${o.customer_name || ''}`}</h2>

@@ -1,12 +1,12 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { readFileSync } from 'node:fs'
 
 // Build number shown in the footer / login page, like "Build 12 · Dec 2026". Edit build.json (the number goes up with every update).
-import { readFileSync } from 'node:fs'
 let BUILD_NO = '1'
 try { BUILD_NO = String(JSON.parse(readFileSync(new URL('./build.json', import.meta.url), 'utf8')).build) } catch { /* keep default */ }
-const BUILD_DATE = now.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })   // e.g. "Dec 2026"
+const BUILD_DATE = new Date().toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })   // e.g. "Dec 2026"
 
 export default defineConfig({
   define: {
