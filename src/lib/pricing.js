@@ -6,14 +6,34 @@ export const vatOn = (tenant) => !!tenant?.vat_enabled
 const n = (v) => Number(v) || 0
 const r2 = (v) => Math.round((v + Number.EPSILON) * 100) / 100
 
+// Service charge % that really applies: off when the owner switched it off, and anything outside 0–100 is a typing mistake → ignored
+export const serviceRate = (tenant) => {
+  if (tenant?.service_charge_enabled === false) return 0
+  const r = n(tenant?.service_charge)
+  return r > 0 && r <= 100 ? r : 0
+}
+
+// BYOB / corkage: tenant.corkage_fee + tenant.corkage_type  →  'bottle' (Rs per bottle) | 'flat' (Rs once per bill) | 'percent' (% of the bill)
+export function corkageAmount({ tenant = {}, bottles = 0, subtotal = 0 }) {
+  const fee = n(tenant?.corkage_fee), b = Math.max(0, n(bottles))
+  if (!(fee > 0) || b <= 0) return 0
+  const type = tenant?.corkage_type || 'bottle'
+  if (type === 'flat') return r2(fee)
+  if (type === 'percent') return r2(n(subtotal) * Math.min(fee, 100) / 100)
+  return r2(b * fee)
+}
+
 // tenant.extra_levies = [{ name, rate, compound }]   compound=true → levy is charged on the running total (tax-on-tax)
-export function calcTotals({ items = [], tenant = {}, discount = 0 }) {
+// discountType: 'amt' (Rs) | 'pct' (% of subtotal).  serviceRateOverride: null = use Settings, number = rate for this bill only (0 = no service charge)
+export function calcTotals({ items = [], tenant = {}, discount = 0, discountType = 'amt', serviceRateOverride = null }) {
   const live = items.filter(i => i.status !== 'cancelled')
   const subtotal = r2(live.reduce((s, i) => s + n(i.price) * n(i.quantity), 0))
-  const disc = Math.min(Math.max(n(discount), 0), subtotal)
+  const disc = discountType === 'pct'
+    ? r2(subtotal * Math.min(Math.max(n(discount), 0), 100) / 100)
+    : Math.min(Math.max(n(discount), 0), subtotal)
   const base = subtotal - disc
 
-  const scRate = n(tenant?.service_charge)
+  const scRate = serviceRateOverride != null ? Math.min(Math.max(n(serviceRateOverride), 0), 100) : serviceRate(tenant)
   const sc = r2(base * scRate / 100)
 
   const levies = []

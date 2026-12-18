@@ -756,3 +756,12 @@ END $$;
 GRANT EXECUTE ON FUNCTION get_online_menu(TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION place_online_order(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, JSONB) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION get_online_order(TEXT) TO anon, authenticated;
+
+
+-- ################################################################################
+-- PATCH 16 — Service charge on/off, corkage type (per bottle / flat / %).   Safe to re-run.
+-- ################################################################################
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS service_charge_enabled BOOLEAN DEFAULT true;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS corkage_type TEXT DEFAULT 'bottle';      -- bottle | flat | percent
+-- a service charge above 100 % is always a typing mistake (e.g. 150) → back to the default 10; check Settings afterwards
+UPDATE tenants SET service_charge = 10 WHERE service_charge > 100 OR service_charge < 0;

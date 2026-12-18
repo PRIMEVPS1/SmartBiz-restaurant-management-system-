@@ -33,8 +33,8 @@ const PRESETS = [
 ]
 const BLANK = {
   name: '', slug: '', address: '', phone: '', email: '',
-  currency: 'LKR', service_charge: 10, tax_rate: 8,
-  corkage_fee: 0, receipt_width: 80, receipt_footer: '',
+  currency: 'LKR', service_charge: 10, service_charge_enabled: true, tax_rate: 8,
+  corkage_fee: 0, corkage_type: 'bottle', receipt_width: 80, receipt_footer: '',
   vat_enabled: false, vat_number: '', prices_include_vat: false, inventory_mode: 'simple', pay_qr_url: '',
   order_accept_mode: 'auto', idle_logout_minutes: 15,
   kds_kitchen_touch: true, kds_bar_touch: true, kds_warn_min: 10, kds_urgent_min: 20,
@@ -45,8 +45,8 @@ const BLANK = {
 const fromTenant = tn => ({
   ...BLANK,
   name: tn.name || '', slug: tn.slug || '', address: tn.address || '', phone: tn.phone || '', email: tn.email || '',
-  currency: tn.currency || 'LKR', service_charge: tn.service_charge ?? 10, tax_rate: tn.tax_rate ?? 8,
-  corkage_fee: tn.corkage_fee ?? 0, receipt_width: tn.receipt_width || 80, receipt_footer: tn.receipt_footer || '',
+  currency: tn.currency || 'LKR', service_charge: tn.service_charge ?? 10, service_charge_enabled: tn.service_charge_enabled !== false, tax_rate: tn.tax_rate ?? 8,
+  corkage_fee: tn.corkage_fee ?? 0, corkage_type: tn.corkage_type || 'bottle', receipt_width: tn.receipt_width || 80, receipt_footer: tn.receipt_footer || '',
   vat_enabled: !!tn.vat_enabled, vat_number: tn.vat_number || '', prices_include_vat: !!tn.prices_include_vat,
   inventory_mode: tn.inventory_mode || 'simple', pay_qr_url: tn.pay_qr_url || '',
   order_accept_mode: tn.order_accept_mode || 'auto', idle_logout_minutes: tn.idle_logout_minutes ?? 15,
@@ -106,13 +106,16 @@ export default function SettingsPage() {
 
   async function save() {
     if (!form.name.trim()) { toast.error(t('st.nameReq')); return }
+    const scv = Number(form.service_charge)
+    if (form.service_charge_enabled && (!(scv >= 0) || scv > 100)) { toast.error(L('Service charge must be between 0 and 100 %', 'Service charge එක 0% ත් 100% ත් අතර විය යුතුයි', 'சேவைக் கட்டணம் 0%–100% இடையே இருக்க வேண்டும்')); return }
+    if (form.corkage_type === 'percent' && Number(form.corkage_fee) > 100) { toast.error(L('Corkage % must be 100 or less', 'Corkage % එක 100 ට වැඩි විය නොහැක', 'Corkage % 100-ஐ மீறக்கூடாது')); return }
     setSaving(true)
     try {
       const cleanCur = form.display_currencies.filter(c => c.code).map(c => ({ code: String(c.code).toUpperCase(), rate: Number(c.rate) || 0 }))
       const cleanLev = form.extra_levies.filter(l => String(l.name).trim()).map(l => ({ name: String(l.name).trim(), rate: Number(l.rate) || 0, compound: l.compound !== false }))
       const payload = {
         ...form,
-        service_charge: Number(form.service_charge), tax_rate: Number(form.tax_rate),
+        service_charge: Math.min(100, Math.max(0, Number(form.service_charge) || 0)), service_charge_enabled: !!form.service_charge_enabled, corkage_type: form.corkage_type || 'bottle', tax_rate: Number(form.tax_rate),
         corkage_fee: Number(form.corkage_fee || 0), receipt_width: Number(form.receipt_width),
         kds_warn_min: Number(form.kds_warn_min) || 10, kds_urgent_min: Number(form.kds_urgent_min) || 20,
         online_delivery_fee: Number(form.online_delivery_fee) || 0, online_min_order: Number(form.online_min_order) || 0, online_prep_min: Number(form.online_prep_min) || 30,
@@ -190,7 +193,7 @@ export default function SettingsPage() {
 
   // live bill preview with the REAL billing engine
   const previewTenant = useMemo(() => ({
-    service_charge: Number(form.service_charge) || 0, tax_rate: Number(form.tax_rate) || 0,
+    service_charge: Number(form.service_charge) || 0, service_charge_enabled: form.service_charge_enabled, tax_rate: Number(form.tax_rate) || 0,
     vat_enabled: form.vat_enabled, prices_include_vat: form.prices_include_vat,
     extra_levies: form.extra_levies.map(l => ({ name: l.name || '…', rate: Number(l.rate) || 0, compound: l.compound !== false })),
     display_currencies: form.display_currencies.map(c => ({ code: c.code, rate: Number(c.rate) || 0 })),
@@ -272,12 +275,17 @@ export default function SettingsPage() {
             <div className="card st-card">
               <div className="card-head"><div className="card-title">{t('st.sec.billing')}</div></div>
               <div className="card-body">
+                <div style={{ marginBottom: 12 }}>
+                  <Switch checked={form.service_charge_enabled} onChange={v => set('service_charge_enabled', v)} disabled={dis}
+                          label={L('Charge a service charge on bills', 'බිල් වලට service charge එකක් අය කරන්න', 'பில்களில் சேவைக் கட்டணம் வசூலிக்கவும்')} />
+                </div>
                 <div className="mn-field-row">
                   <Field label={t('st.currency')}>
                     <select className="mn-input" value={form.currency} onChange={e => set('currency', e.target.value)} disabled={dis}>{CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}</select>
                   </Field>
                   <Field label={t('st.sc')}>
-                    <input className="mn-input" type="number" min="0" max="100" step="0.5" value={form.service_charge} onChange={e => set('service_charge', e.target.value)} disabled={dis} />
+                    <input className="mn-input" type="number" min="0" max="100" step="0.5" value={form.service_charge} onChange={e => set('service_charge', e.target.value)} disabled={dis || !form.service_charge_enabled} />
+                    {Number(form.service_charge) > 100 && <div className="st-hint" style={{ color: 'var(--red)' }}>{L('Must be 0–100. Right now bills ignore this value.', '0–100 අතර විය යුතුයි. දැන් බිල් වල මේ අගය නොසලකා හරිනවා.', '0–100 இடையே இருக்க வேண்டும். தற்போது பில்கள் இந்த மதிப்பைப் புறக்கணிக்கின்றன.')}</div>}
                   </Field>
                 </div>
                 <Field label={t('st.vat')}>
@@ -319,7 +327,16 @@ export default function SettingsPage() {
 
                 <div className="st-sub">{t('st.sec.billing')} · {t('st.footer')}</div>
                 <div className="mn-field-row">
-                  <Field label={t('st.corkage')}><input className="mn-input" type="number" min="0" step="1" value={form.corkage_fee} onChange={e => set('corkage_fee', e.target.value)} disabled={dis} /></Field>
+                  <Field label={t('st.corkage')} hint={form.corkage_type === 'percent' ? L('% of the bill, charged when at least 1 BYOB bottle is added', 'බිලේ %, BYOB බෝතලයක් එක් කළොත් අය කරයි', 'பில்லின் %, குறைந்தது 1 BYOB பாட்டில் சேர்த்தால் வசூலிக்கப்படும்') : form.corkage_type === 'flat' ? L('One fixed amount per bill when a BYOB bottle is added', 'BYOB බෝතලයක් එක් කළොත් බිලට එකවර ස්ථාවර මුදලක්', 'BYOB பாட்டில் சேர்த்தால் ஒரு பில்லுக்கு ஒரு நிலையான தொகை') : L('Amount per BYOB bottle', 'BYOB බෝතලයකට මුදල', 'ஒரு BYOB பாட்டிலுக்கான தொகை')}>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <input className="mn-input" type="number" min="0" step="1" value={form.corkage_fee} onChange={e => set('corkage_fee', e.target.value)} disabled={dis} />
+                      <select className="mn-input" value={form.corkage_type} onChange={e => set('corkage_type', e.target.value)} disabled={dis}>
+                        <option value="bottle">{L('Rs / bottle', 'Rs / බෝතලය', 'Rs / பாட்டில்')}</option>
+                        <option value="flat">{L('Rs / bill', 'Rs / බිලට', 'Rs / பில்')}</option>
+                        <option value="percent">% {L('of bill', 'බිලේ', 'பில்லின்')}</option>
+                      </select>
+                    </div>
+                  </Field>
                   <Field label={t('st.paper')}>
                     <select className="mn-input" value={form.receipt_width} onChange={e => set('receipt_width', e.target.value)} disabled={dis}><option value={58}>58 mm</option><option value={80}>80 mm</option></select>
                   </Field>

@@ -7,12 +7,13 @@ import { localGetAll, localPut, offlineWrite } from '../lib/offlineDB'
 import { useStore } from '../store/useStore'
 import { isOnline } from '../lib/supabase'
 import { pushPendingChanges } from '../lib/syncEngine'
-import { calcTotals, vatOn, fxLines } from '../lib/pricing'
+import { calcTotals, vatOn, fxLines, serviceRate, corkageAmount } from '../lib/pricing'
 import { consumeByRecipe } from '../lib/inventoryEngine'
 import { agentAlive, agentPrint } from '../lib/printAgent'
 import toast from 'react-hot-toast'
 import { ArrowLeft, Search, ShoppingCart, ChefHat, Banknote, CreditCard, Smartphone, Landmark, Printer, Scissors, Scale, CheckCircle2, Minus, Plus, ChevronUp, Clock } from 'lucide-react'
 import { useI18n } from '../lib/i18n'
+import { useTr } from '../lib/tr'
 import './BillingPage.css'
 
 const PAY_METHODS = [
@@ -27,6 +28,7 @@ export default function BillingPage() {
   const navigate    = useNavigate()
   const { tenant, staff } = useStore()
   const { t } = useI18n()
+  const { L: tr } = useTr()
   const [panelOpen, setPanelOpen] = useState(false)   // phone: order/bill bottom sheet
 
   const [order,      setOrder]     = useState(null)
@@ -41,6 +43,10 @@ export default function BillingPage() {
   const [payRef,     setPayRef]    = useState('')
   const [cashGiven,  setCashGiven] = useState('')
   const [discount,   setDiscount]  = useState(0)
+  const [discType,   setDiscType]  = useState(() => { try { return localStorage.getItem('smartbiz-disc-type') === 'pct' ? 'pct' : 'amt' } catch { return 'amt' } })   // remembered on this device
+  const [scOverride, setScOverride] = useState(null)      // null = use Settings; a number = service charge % for THIS bill only
+  const [scEdit,     setScEdit]     = useState(false)
+  const pickDiscType = v => { setDiscType(v); try { localStorage.setItem('smartbiz-disc-type', v) } catch { /* ignore */ } }
   const [byob,       setByob]      = useState(0)
   const [loading,    setLoading]   = useState(true)
   const [printing,   setPrinting]  = useState(false)
@@ -180,9 +186,9 @@ export default function BillingPage() {
 
   async function recalcOrder(allItems) {
     const disc = parseFloat(discount || 0)
-    const T = calcTotals({ items: allItems, tenant, discount: disc })
+    const T = calcTotals({ items: allItems, tenant, discount: disc, discountType: discType, serviceRateOverride: scOverride })
     const subtotal = T.subtotal, sc = T.sc, tax = T.tax, total = T.total
-    const updated  = { ...order, subtotal, service_charge: sc, tax, discount: disc, total, status: 'preparing', updated_at: new Date().toISOString() }
+    const updated  = { ...order, subtotal, service_charge: sc, tax, discount: T.discount, total, status: 'preparing', updated_at: new Date().toISOString() }
     await offlineWrite('orders', 'UPDATE', updated, 'orders')
     setOrder(updated)
   }
@@ -234,8 +240,8 @@ export default function BillingPage() {
       const bill = {
         id: billId, tenant_id: tenant.id, order_id: order.id,
         bill_number: `B-${Date.now().toString().slice(-6)}`,
-        subtotal: order.subtotal || subtotal, service_charge: order.service_charge || sc,
-        tax: order.tax || tax, discount: order.discount || discount, total,
+        subtotal: order.subtotal || subtotal, service_charge: sc,
+        tax, discount: T.discount, total,
         byob_bottles: byob, corkage,
         payment_method: 'split', payment_status: 'paid',
         cashier_id: staff?.id, paid_at: new Date().toISOString(),
@@ -268,8 +274,8 @@ export default function BillingPage() {
       const bill = {
         id: crypto.randomUUID(), tenant_id: tenant.id, order_id: order.id,
         bill_number: `B-${Date.now().toString().slice(-6)}`,
-        subtotal: order.subtotal || subtotal, service_charge: order.service_charge || sc,
-        tax: order.tax || tax, discount: order.discount || discount, total,
+        subtotal: order.subtotal || subtotal, service_charge: sc,
+        tax, discount: T.discount, total,
         byob_bottles: byob, corkage,
         payment_method: payMethod, payment_status: 'paid',
         tip: tipN,
@@ -307,7 +313,7 @@ export default function BillingPage() {
     if (sc > 0) L.push({ text: `Service charge ${T.scRate}%`, pair: m(sc) })
     ;(T.levies || []).forEach(lv => L.push({ text: `${lv.name} ${lv.rate}%`, pair: m(lv.amount) }))
     if (vatOn(tenant)) L.push({ text: `VAT ${tenant?.tax_rate}%${T.incl ? ' (incl.)' : ''}`, pair: m(tax) })
-    if (discount > 0) L.push({ text: 'Discount', pair: '-' + m(discount) })
+    if (T.discount > 0) L.push({ text: 'Discount' + (discType === 'pct' ? ` ${discount}%` : ''), pair: '-' + m(T.discount) })
     if (corkage > 0) L.push({ text: `Corkage (BYOB x${byob})`, pair: m(corkage) })
     L.push({ rule: true })
     L.push({ text: 'TOTAL', pair: m(total), bold: true, size: 2 })
@@ -335,11 +341,16 @@ export default function BillingPage() {
     setTimeout(() => { window.print(); setPrinting(false) }, 300)       // no agent → normal browser print
   }
 
-  const T        = calcTotals({ items, tenant, discount: discount || 0 })
+  const T        = calcTotals({ items, tenant, discount: discount || 0, discountType: discType, serviceRateOverride: scOverride })
   const subtotal = T.subtotal
   const sc       = T.sc
   const tax      = T.tax
-  const corkage  = byob * Number(tenant?.corkage_fee || 0)
+  const corkage  = corkageAmount({ tenant, bottles: byob, subtotal: T.subtotal })
+  const corkFee  = Number(tenant?.corkage_fee || 0).toLocaleString()
+  const corkNote = tenant?.corkage_type === 'flat' ? `Rs. ${corkFee} ${tr('per bill', 'බිලකට', 'ஒரு பில்லுக்கு')}`
+                 : tenant?.corkage_type === 'percent' ? `${corkFee}%` : `Rs. ${corkFee} ${t('pos.each')}`
+  const svcTenant = serviceRate(tenant)
+  const canEditSC = ['owner', 'manager'].includes(staff?.role)
   const total    = T.total + corkage
   const tipN     = Number(tip) || 0
   const cartTotal = cart.reduce((s, c) => s + (c.price * c.quantity), 0)
@@ -488,16 +499,43 @@ export default function BillingPage() {
         {/* Bill summary */}
         <div className="bill-summary">
           <div className="bs-row"><span>{t('pos.subtotal')}</span><span>Rs. {subtotal.toLocaleString()}</span></div>
-          <div className="bs-row"><span>{t('pos.service')} ({tenant?.service_charge ?? 10}%)</span><span>Rs. {sc.toFixed(0)}</span></div>
+          {(svcTenant > 0 || scOverride != null) && (
+            <div className="bs-row">
+              <span>
+                {t('pos.service')} ({T.scRate}%)
+                {canEditSC && <button type="button" className="sc-edit" onClick={() => setScEdit(v => !v)} aria-label="edit service charge">✏️</button>}
+                {scOverride != null && <em className="sc-flag">{tr('this bill only', 'මෙම බිලට පමණි', 'இந்த பில்லுக்கு மட்டும்')}</em>}
+              </span>
+              <span>Rs. {sc.toFixed(0)}</span>
+            </div>
+          )}
+          {scEdit && canEditSC && (
+            <div className="bs-row sc-edit-row">
+              <span>{tr('Service charge for this bill', 'මෙම බිලට service charge', 'இந்த பில்லுக்கான சேவைக் கட்டணம்')}</span>
+              <span className="unit-wrap">
+                <input type="number" className="discount-input" min="0" max="100" step="0.5" value={scOverride ?? svcTenant}
+                       onChange={e => setScOverride(Math.min(100, Math.max(0, Number(e.target.value) || 0)))} /> %
+                <button type="button" className="sc-reset" onClick={() => setScOverride(0)}>{tr('Remove', 'ඉවත් කරන්න', 'நீக்கு')}</button>
+                <button type="button" className="sc-reset" onClick={() => { setScOverride(null); setScEdit(false) }}>{tr('Reset', 'යළි සකසන්න', 'மீட்டமை')}</button>
+              </span>
+            </div>
+          )}
           {(T.levies || []).map(lv => <div key={lv.name} className="bs-row"><span>{lv.name} ({lv.rate}%)</span><span>Rs. {lv.amount.toFixed(0)}</span></div>)}
           {vatOn(tenant) && <div className="bs-row"><span>{t('pos.vat')} ({tenant?.tax_rate ?? 0}%){T.incl ? ' ' + t('pos.incl') : ''}</span><span>Rs. {tax.toFixed(0)}</span></div>}
           <div className="bs-row">
             <span>{t('pos.discount')}</span>
-            <input type="number" className="discount-input" value={discount} onChange={e => setDiscount(Number(e.target.value))} placeholder="0" min="0" />
+            <span className="unit-wrap">
+              <input type="number" className="discount-input" value={discount} onChange={e => setDiscount(Math.max(0, Number(e.target.value)))} placeholder="0" min="0" max={discType === 'pct' ? 100 : undefined} />
+              <span className="unit-sw">
+                <button type="button" className={discType === 'amt' ? 'on' : ''} onClick={() => pickDiscType('amt')}>Rs</button>
+                <button type="button" className={discType === 'pct' ? 'on' : ''} onClick={() => pickDiscType('pct')}>%</button>
+              </span>
+            </span>
           </div>
+          {discType === 'pct' && T.discount > 0 && <div className="bs-row"><span /><span style={{ color: 'var(--t2)' }}>− Rs. {T.discount.toFixed(0)}</span></div>}
           {Number(tenant?.corkage_fee) > 0 && (
             <div className="bs-row">
-              <span>🍾 {t('pos.byob')} (Rs. {Number(tenant.corkage_fee).toLocaleString()} {t('pos.each')})</span>
+              <span>🍾 {t('pos.byob')} ({corkNote})</span>
               <span style={{ display:'flex', alignItems:'center', gap:6 }}>
                 <button className="qty-btn" onClick={() => setByob(b => Math.max(0, b - 1))}><Minus size={14} /></button>
                 <strong>{byob}</strong>
@@ -643,9 +681,9 @@ export default function BillingPage() {
         </div>
         <div className="receipt-line" />
         <div className="receipt-row"><span>Subtotal</span><span>Rs. {subtotal.toFixed(2)}</span></div>
-        <div className="receipt-row"><span>Service Charge</span><span>Rs. {sc.toFixed(2)}</span></div>
+        {sc > 0 && <div className="receipt-row"><span>Service Charge {T.scRate}%</span><span>Rs. {sc.toFixed(2)}</span></div>}
         {vatOn(tenant) && <div className="receipt-row"><span>VAT {tenant?.tax_rate}%{T.incl ? ' (incl.)' : ''}</span><span>Rs. {tax.toFixed(2)}</span></div>}
-        {discount > 0 && <div className="receipt-row"><span>Discount</span><span>-Rs. {discount.toFixed(2)}</span></div>}
+        {T.discount > 0 && <div className="receipt-row"><span>Discount{discType === 'pct' ? ` ${discount}%` : ''}</span><span>-Rs. {T.discount.toFixed(2)}</span></div>}
         {corkage > 0 && <div className="receipt-row"><span>Corkage (BYOB x{byob})</span><span>Rs. {corkage.toFixed(2)}</span></div>}
         <div className="receipt-line" />
         <div className="receipt-total"><span>TOTAL</span><span>Rs. {total.toFixed(2)}</span></div>
