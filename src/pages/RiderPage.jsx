@@ -5,6 +5,7 @@ import toast from 'react-hot-toast'
 import { supabase } from '../lib/supabase'
 import { ringNewOrder, unlockAlarm } from '../lib/alarm'
 import LanguageSwitcher from '../components/LanguageSwitcher'
+import { pushSupported, subscribePush } from '../lib/push'
 import { useTr } from '../lib/tr'
 import './OnlineOrder.css'
 
@@ -13,14 +14,23 @@ export default function RiderPage() {
   const { L } = useTr()
   const [d, setD] = useState(undefined)         // undefined loading, null invalid
   const [busy, setBusy] = useState('')
+  const [pin, setPin] = useState(() => { try { return localStorage.getItem('rp_' + token) || '' } catch { return '' } })
+  const [pinIn, setPinIn] = useState('')
+  const [gate, setGate] = useState(null)         // null | 'need_pin' | 'wrong_pin' | 'locked'
+  const [pushOn, setPushOn] = useState(() => typeof Notification !== 'undefined' && Notification.permission === 'granted')
   const prev = useRef(null)
 
   useEffect(() => {
     let stop = false
     async function load() {
       try {
-        const { data } = await supabase.rpc('rider_get_orders', { p_token: token })
+        const { data } = await supabase.rpc('rider_get_orders', { p_token: token, p_pin: pin || null })
         if (stop) return
+        if (data && data.error) {
+          if (data.error === 'wrong_pin') { try { localStorage.removeItem('rp_' + token) } catch { /* ignore */ } setPin('') }
+          setGate(data.error); return
+        }
+        setGate(null)
         setD(data || null)
         const active = (data?.orders || []).filter(o => o.delivery_status !== 'delivered').length
         if (prev.current !== null && active > prev.current) { ringNewOrder(2); toast(L('🛵 New delivery assigned!', '🛵 අලුත් delivery එකක්!', '🛵 புதிய டெலிவரி!'), { duration: 8000 }) }
@@ -31,7 +41,21 @@ export default function RiderPage() {
     const iv = setInterval(load, 8000)
     window.addEventListener('pointerdown', unlockAlarm, { once: true })
     return () => { stop = true; clearInterval(iv) }
-  }, [token])
+  }, [token, pin])
+
+  if (gate) return (
+    <div className="oo-center">
+      <div style={{ fontSize: 42 }}>🔐</div>
+      <h2>{L('Enter your PIN', 'ඔබේ PIN එක ඇතුළත් කරන්න', 'உங்கள் PIN-ஐ உள்ளிடவும்')}</h2>
+      {gate === 'wrong_pin' && <p style={{ color: '#ef4444' }}>{L('Wrong PIN', 'PIN එක වැරදියි', 'தவறான PIN')}</p>}
+      {gate === 'locked' ? <p style={{ color: '#ef4444' }}>{L('Too many wrong tries. Wait 10 minutes.', 'වැරදි උත්සාහ වැඩියි. විනාඩි 10ක් රැඳී සිටින්න.', 'அதிக தவறான முயற்சிகள். 10 நிமிடம் காத்திருக்கவும்.')}</p> : (
+        <>
+          <input className="mn-input" inputMode="numeric" maxLength={6} value={pinIn} onChange={e => setPinIn(e.target.value.replace(/\D/g, ''))} style={{ textAlign: 'center', fontSize: 26, letterSpacing: 8, maxWidth: 200 }} autoFocus />
+          <button className="btn btn-primary" disabled={pinIn.length < 4} onClick={() => { try { localStorage.setItem('rp_' + token, pinIn) } catch { /* ignore */ } setPin(pinIn); setPinIn('') }}>{L('Open', 'ඇතුල් වන්න', 'திற')}</button>
+        </>
+      )}
+    </div>
+  )
 
   if (d === undefined) return <div className="oo-center">⏳ {L('Loading...', 'load වෙමින්...', 'ஏற்றுகிறது...')}</div>
   if (d === null) return <div className="oo-center"><div style={{ fontSize: 42 }}>🔒</div><h2>{L('Invalid or expired rider link', 'Link එක වැරදියි / ඉවරයි', 'இணைப்பு தவறானது / காலாவதி')}</h2><p>{L('Ask the restaurant for your link.', 'අවන්හලෙන් ඔබේ link එක ඉල්ලන්න.', 'உணவகத்திடம் இணைப்பைக் கேளுங்கள்.')}</p></div>
@@ -45,6 +69,16 @@ export default function RiderPage() {
     : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(o.address || '')}&travelmode=driving`
   const collects = o => ['cash', 'card_on_delivery'].includes(o.payment_pref)
 
+  async function enablePush() {
+    try {
+      const sub = await subscribePush()
+      const { data } = await supabase.rpc('rider_save_push', { p_token: token, p_pin: pin || null, p_sub: sub })
+      if (data && data.ok === false) throw new Error(data.error)
+      setPushOn(true)
+      toast.success('🔔 ' + L('Alerts are on', 'Alerts on කළා', 'அறிவிப்புகள் இயக்கப்பட்டன'))
+    } catch (e) { toast.error(e.message || 'Failed') }
+  }
+
   async function act(o, status) {
     if (busy) return
     if (status === 'delivered' && !window.confirm(collects(o)
@@ -52,10 +86,11 @@ export default function RiderPage() {
       : L('Mark as delivered?', 'Delivered ලෙස සලකුණු කරන්නද?', 'டெலிவரி முடிந்ததாகக் குறிக்கவா?'))) return
     setBusy(o.id + status)
     try {
-      const { error } = await supabase.rpc('rider_update_order', { p_token: token, p_order: o.id, p_status: status, p_collected: status === 'delivered' && collects(o) ? Number(o.total) : null })
+      const { data: res, error } = await supabase.rpc('rider_update_order', { p_token: token, p_order: o.id, p_status: status, p_collected: status === 'delivered' && collects(o) ? Number(o.total) : null, p_pin: pin || null })
       if (error) throw error
+      if (res && res.ok === false) throw new Error(res.error === 'wrong_pin' ? 'Wrong PIN' : res.error === 'locked' ? 'Locked, try later' : 'Failed')
       toast.success(status === 'delivered' ? '✅ ' + L('Delivered', 'Delivered', 'டெலிவரி முடிந்தது') : '🛵 ' + L('On the way', 'යනවා', 'வழியில்'))
-      const { data } = await supabase.rpc('rider_get_orders', { p_token: token }); if (data) setD(data)
+      const { data } = await supabase.rpc('rider_get_orders', { p_token: token, p_pin: pin || null }); if (data && !data.error) setD(data)
     } catch (e) { toast.error(e.message || 'Failed') }
     setBusy('')
   }
@@ -67,6 +102,9 @@ export default function RiderPage() {
         <LanguageSwitcher className="light" />
       </header>
       <div className="oo-body" style={{ maxWidth: 600 }}>
+        {pushSupported() && !pushOn && (
+          <button className="rd-b2" style={{ width: '100%', minHeight: 48, border: 0, borderRadius: 14, font: 'inherit', fontWeight: 800, marginBottom: 12 }} onClick={enablePush}>🔔 {L('Turn on delivery alerts', 'Delivery alerts on කරන්න', 'டெலிவரி அறிவிப்புகளை இயக்கு')}</button>
+        )}
         <h3 style={{ margin: '4px 0 10px' }}>{L('My deliveries', 'මගේ deliveries', 'என் டெலிவரிகள்')} ({active.length})</h3>
         {!active.length && <div className="oo-empty">{L('No deliveries right now. This page updates by itself.', 'දැන් deliveries නැහැ. මේ page එක ඉබේම update වෙනවා.', 'தற்போது டெலிவரி இல்லை. இந்தப் பக்கம் தானாகப் புதுப்பிக்கப்படும்.')}</div>}
         {active.map(o => (

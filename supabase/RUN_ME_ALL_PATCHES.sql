@@ -1066,3 +1066,110 @@ BEGIN
                        FROM order_items oi WHERE oi.order_id = o.id), '[]'::jsonb));
 END $$;
 GRANT EXECUTE ON FUNCTION get_online_order(TEXT) TO anon, authenticated;
+
+
+-- ################################################################################
+-- PATCH 20 — Rider PIN (+ lock after 5 wrong tries), refreshable links, Web Push subscription for riders.   Safe to re-run.
+-- ################################################################################
+ALTER TABLE delivery_riders ADD COLUMN IF NOT EXISTS pin              TEXT;
+ALTER TABLE delivery_riders ADD COLUMN IF NOT EXISTS pin_fails        INT DEFAULT 0;
+ALTER TABLE delivery_riders ADD COLUMN IF NOT EXISTS pin_locked_until TIMESTAMPTZ;
+ALTER TABLE delivery_riders ADD COLUMN IF NOT EXISTS push_sub         JSONB;
+UPDATE delivery_riders SET pin = lpad((floor(random() * 10000))::int::text, 4, '0') WHERE pin IS NULL;
+
+CREATE OR REPLACE FUNCTION rider_pin_check(p_id UUID, p_pin TEXT)
+RETURNS TEXT LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE r delivery_riders;
+BEGIN
+  SELECT * INTO r FROM delivery_riders WHERE id = p_id;
+  IF NOT FOUND THEN RETURN 'need_pin'; END IF;
+  IF COALESCE(r.pin, '') = '' THEN RETURN 'ok'; END IF;
+  IF r.pin_locked_until IS NOT NULL AND r.pin_locked_until > now() THEN RETURN 'locked'; END IF;
+  IF COALESCE(p_pin, '') = '' THEN RETURN 'need_pin'; END IF;
+  IF p_pin = r.pin THEN
+    IF COALESCE(r.pin_fails, 0) > 0 OR r.pin_locked_until IS NOT NULL THEN
+      UPDATE delivery_riders SET pin_fails = 0, pin_locked_until = NULL WHERE id = r.id;
+    END IF;
+    RETURN 'ok';
+  END IF;
+  UPDATE delivery_riders
+     SET pin_fails        = CASE WHEN COALESCE(pin_fails, 0) + 1 >= 5 THEN 0 ELSE COALESCE(pin_fails, 0) + 1 END,
+         pin_locked_until = CASE WHEN COALESCE(pin_fails, 0) + 1 >= 5 THEN now() + interval '10 minutes' ELSE pin_locked_until END
+   WHERE id = r.id;
+  RETURN 'wrong_pin';
+END $$;
+REVOKE ALL ON FUNCTION rider_pin_check(UUID, TEXT) FROM PUBLIC, anon, authenticated;
+
+DROP FUNCTION IF EXISTS rider_get_orders(TEXT);
+CREATE OR REPLACE FUNCTION rider_get_orders(p_token TEXT, p_pin TEXT DEFAULT NULL)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE r delivery_riders; ten tenants; st TEXT;
+BEGIN
+  SELECT * INTO r FROM delivery_riders WHERE token = p_token AND active LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  st := rider_pin_check(r.id, p_pin);
+  IF st <> 'ok' THEN RETURN jsonb_build_object('error', st); END IF;
+  SELECT * INTO ten FROM tenants WHERE id = r.tenant_id;
+  IF NOT ten.active OR tenant_is_locked(ten.id) THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object(
+    'rider', r.name, 'restaurant', ten.name, 'restaurant_phone', ten.phone, 'currency', ten.currency,
+    'orders', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+        'id', o.id, 'order_number', o.order_number, 'customer_name', o.customer_name, 'phone', o.customer_phone,
+        'address', o.delivery_address, 'lat', o.customer_lat, 'lng', o.customer_lng,
+        'total', o.total, 'delivery_fee', COALESCE(o.delivery_fee,0), 'payment_pref', o.payment_pref, 'pay_ref', o.pay_ref,
+        'delivery_status', o.delivery_status, 'assigned_at', o.rider_assigned_at, 'delivered_at', o.delivered_at,
+        'cash_collected', COALESCE(o.cash_collected,false), 'collected_amount', o.collected_amount,
+        'items', COALESCE((SELECT jsonb_agg(jsonb_build_object('name', oi.name, 'quantity', oi.quantity) ORDER BY oi.created_at)
+                           FROM order_items oi WHERE oi.order_id = o.id AND oi.status <> 'cancelled'), '[]'::jsonb)
+      ) ORDER BY o.rider_assigned_at DESC)
+      FROM orders o
+      WHERE o.rider_id = r.id AND o.status <> 'cancelled'
+        AND (o.delivery_status IS DISTINCT FROM 'delivered' OR o.delivered_at > now() - interval '12 hours')
+    ), '[]'::jsonb));
+END $$;
+
+DROP FUNCTION IF EXISTS rider_update_order(TEXT, UUID, TEXT, NUMERIC);
+CREATE OR REPLACE FUNCTION rider_update_order(p_token TEXT, p_order UUID, p_status TEXT, p_collected NUMERIC DEFAULT NULL, p_pin TEXT DEFAULT NULL)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE r delivery_riders; o orders; st TEXT;
+BEGIN
+  SELECT * INTO r FROM delivery_riders WHERE token = p_token AND active LIMIT 1;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Invalid rider link'; END IF;
+  st := rider_pin_check(r.id, p_pin);
+  IF st <> 'ok' THEN RETURN jsonb_build_object('ok', false, 'error', st); END IF;
+  SELECT * INTO o FROM orders WHERE id = p_order AND rider_id = r.id LIMIT 1;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Order not assigned to you'; END IF;
+  IF o.status = 'cancelled' THEN RAISE EXCEPTION 'Order was cancelled'; END IF;
+  IF p_status = 'picked' THEN
+    IF o.delivery_status = 'delivered' THEN RAISE EXCEPTION 'Already delivered'; END IF;
+    UPDATE orders SET delivery_status = 'picked' WHERE id = o.id;
+  ELSIF p_status = 'delivered' THEN
+    IF o.delivery_status = 'delivered' THEN RETURN jsonb_build_object('ok', true); END IF;
+    UPDATE orders SET delivery_status = 'delivered', delivered_at = now(),
+           cash_collected = (p_collected IS NOT NULL AND p_collected > 0), collected_amount = CASE WHEN p_collected > 0 THEN round(p_collected, 2) END,
+           status = CASE WHEN status IN ('completed','paid') THEN status ELSE 'served' END
+     WHERE id = o.id;
+  ELSE
+    RAISE EXCEPTION 'Invalid status';
+  END IF;
+  RETURN jsonb_build_object('ok', true);
+END $$;
+
+-- the rider's phone gives us its push-notification address (after the rider taps "Turn on delivery alerts")
+CREATE OR REPLACE FUNCTION rider_save_push(p_token TEXT, p_pin TEXT, p_sub JSONB)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE r delivery_riders; st TEXT;
+BEGIN
+  SELECT * INTO r FROM delivery_riders WHERE token = p_token AND active LIMIT 1;
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'error', 'invalid'); END IF;
+  st := rider_pin_check(r.id, p_pin);
+  IF st <> 'ok' THEN RETURN jsonb_build_object('ok', false, 'error', st); END IF;
+  IF p_sub IS NULL OR COALESCE(p_sub->>'endpoint', '') = '' THEN RETURN jsonb_build_object('ok', false, 'error', 'bad_subscription'); END IF;
+  UPDATE delivery_riders SET push_sub = p_sub WHERE id = r.id;
+  RETURN jsonb_build_object('ok', true);
+END $$;
+
+GRANT EXECUTE ON FUNCTION rider_get_orders(TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION rider_update_order(TEXT, UUID, TEXT, NUMERIC, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION rider_save_push(TEXT, TEXT, JSONB) TO anon, authenticated;

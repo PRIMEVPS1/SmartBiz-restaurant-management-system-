@@ -56,11 +56,24 @@ export default function OnlineOrdersPage() {
   const riderOf = id => riders.find(r => r.id === id)
   const link = r => `${window.location.origin}/rider/${r.token}`
 
+  const rndPin = () => String(Math.floor(Math.random() * 10000)).padStart(4, '0')
+  const rndToken = () => Array.from(crypto.getRandomValues(new Uint8Array(20))).map(b => b.toString(16).padStart(2, '0')).join('')
+  async function newPin(r) {
+    const { error } = await supabase.from('delivery_riders').update({ pin: rndPin(), pin_fails: 0, pin_locked_until: null }).eq('id', r.id)
+    if (error) return toast.error(error.message)
+    toast.success(L('New PIN set', 'අලුත් PIN එක දැම්මා', 'புதிய PIN அமைக்கப்பட்டது')); load()
+  }
+  async function newLink(r) {
+    if (!window.confirm(L('The old link will stop working and the rider must open the new one. Continue?', 'පරණ link එක වැඩ කරන්නේ නැහැ, rider අලුත් link එක open කරන්න ඕන. ඉදිරියට යමුද?', 'பழைய இணைப்பு செயல்படாது; ரைடர் புதிய இணைப்பைத் திறக்க வேண்டும். தொடரவா?'))) return
+    const { error } = await supabase.from('delivery_riders').update({ token: rndToken(), push_sub: null }).eq('id', r.id)
+    if (error) return toast.error(error.message)
+    toast.success(L('New link created', 'අලුත් link එක හැදුවා', 'புதிய இணைப்பு உருவாக்கப்பட்டது')); load()
+  }
   async function addRider() {
     const name = rf.name.trim()
     if (name.length < 2) return toast.error(L('Enter the rider name', 'Rider ගේ නම ඇතුළත් කරන්න', 'ரைடர் பெயரை உள்ளிடவும்'))
     setBusy(true)
-    const { error } = await supabase.from('delivery_riders').insert({ tenant_id: tenant.id, name, phone: rf.phone.trim() || null })
+    const { error } = await supabase.from('delivery_riders').insert({ tenant_id: tenant.id, name, phone: rf.phone.trim() || null, pin: rndPin() })
     setBusy(false)
     if (error) return toast.error(/delivery_riders/.test(error.message) ? L('Run SQL patch 18 first', 'මුලින් SQL patch 18 run කරන්න', 'முதலில் SQL patch 18 இயக்கவும்') : error.message)
     setRf({ name: '', phone: '' }); load()
@@ -78,13 +91,14 @@ export default function OnlineOrdersPage() {
     const { error } = await supabase.from('orders').update({ rider_id: riderId, rider_assigned_at: new Date().toISOString(), delivery_status: 'assigned' }).eq('id', o.id)
     if (error) return toast.error(error.message)
     toast.success('🛵 ' + L('Rider assigned', 'Rider assign කළා', 'ரைடர் ஒதுக்கப்பட்டது'))
+    try { supabase.functions.invoke('rider-push', { body: { order_id: o.id } }).then(({ data }) => { if (data && data.ok) toast.success('🔔 ' + L('Alert sent to rider', 'Rider ට alert එක ගියා', 'ரைடருக்கு அறிவிப்பு சென்றது')) }).catch(() => {}) } catch { /* push is optional */ }
     load()
   }
   function copy(text) { navigator.clipboard?.writeText(text); toast.success(L('Link copied', 'Link එක copy කළා', 'இணைப்பு நகலெடுக்கப்பட்டது')) }
   function waUrl(r, o) {
     let ph = String(r.phone || '').replace(/[^0-9]/g, '')
     if (ph.startsWith('0')) ph = '94' + ph.slice(1)
-    const msg = `${L('New delivery', 'අලුත් delivery එකක්', 'புதிய டெலிவரி')}${o ? ' ' + o.order_number : ''} — ${link(r)}`
+    const msg = `${L('New delivery', 'අලුත් delivery එකක්', 'புதிய டெலிவரி')}${o ? ' ' + o.order_number : ''} — ${link(r)}${r.pin ? `  PIN: ${r.pin}` : ''}`
     return `https://wa.me/${ph}?text=${encodeURIComponent(msg)}`
   }
   const mapUrl = o => o.customer_lat != null && o.customer_lng != null
@@ -123,10 +137,12 @@ export default function OnlineOrdersPage() {
           {!riders.length && <div className="oa-muted">{L('Add each delivery boy once. He gets his own link — no login needed.', 'හැම delivery boy කෙනෙක්ම එක පාරක් add කරන්න. එයාට වෙනම link එකක් ලැබෙනවා — login ඕන නැහැ.', 'ஒவ்வொரு ரைடரையும் ஒருமுறை சேர்க்கவும். தனி இணைப்பு கிடைக்கும் — login தேவையில்லை.')}</div>}
           {riders.map(r => (
             <div key={r.id} className={`oa-rider ${r.active ? '' : 'off'}`}>
-              <div><b>🛵 {r.name}</b>{r.phone && <small> · {r.phone}</small>}</div>
+              <div><b>🛵 {r.name}</b>{r.phone && <small> · {r.phone}</small>}{r.pin && <small> · PIN <b>{r.pin}</b></small>}{r.push_sub && <small> · 🔔</small>}</div>
               <div className="oa-btns">
                 <button className="btn btn-ghost" onClick={() => copy(link(r))}><Copy size={14} /> {L('Link', 'Link', 'இணைப்பு')}</button>
                 {r.phone && <a className="btn btn-ghost" href={waUrl(r)} target="_blank" rel="noreferrer"><MessageCircle size={14} /> WhatsApp</a>}
+                <button className="btn btn-ghost" onClick={() => newPin(r)}>{L('New PIN', 'අලුත් PIN', 'புதிய PIN')}</button>
+                <button className="btn btn-ghost" onClick={() => newLink(r)}>{L('New link', 'අලුත් link', 'புதிய இணைப்பு')}</button>
                 <button className="btn btn-ghost" onClick={() => toggleRider(r)}>{r.active ? L('Disable', 'Disable', 'முடக்கு') : L('Enable', 'Enable', 'இயக்கு')}</button>
               </div>
             </div>

@@ -11,6 +11,7 @@ import { useStore } from '../store/useStore'
 import { enabledModules } from '../lib/features'
 import { canAccess } from '../lib/permissions'
 import { useI18n } from '../lib/i18n'
+import ReviewNudge from '../components/ReviewNudge'
 import './Dashboard.css'
 
 const STATUS_COLOR = {
@@ -139,6 +140,7 @@ export default function Dashboard() {
 
   return (
     <div className="page-wrap">
+      <ReviewNudge />
       <div className="dx-head">
         <div>
           <h1 className="dx-hello">{greet}{firstName ? `, ${firstName}` : ''} 👋</h1>

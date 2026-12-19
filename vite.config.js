@@ -19,6 +19,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png'],
       workbox: {
+        importScripts: ['push-sw.js'],   // Web Push handler for riders
         navigateFallbackDenylist: [/^\/api/],
         runtimeCaching: [
           {   // menu / logo photos from Supabase Storage → work offline

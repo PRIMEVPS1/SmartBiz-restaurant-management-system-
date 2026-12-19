@@ -6,7 +6,7 @@ export default function InstallPrompt() {
   const [evt, setEvt] = useState(null)
   const [hidden, setHidden] = useState(false)
   const { pathname } = useLocation()
-  const publicPage = /^\/(order|track|menu|terms|privacy)(\/|$)/.test(pathname)   // customers get their own small order app, not the POS
+  const publicPage = /^\/(order|track|menu|rider|terms|privacy)(\/|$)/.test(pathname)   // customers get their own small order app, not the POS
 
   useEffect(() => {
     const onPrompt = (e) => { e.preventDefault(); setEvt(e) }
