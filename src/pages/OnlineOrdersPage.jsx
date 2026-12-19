@@ -1,0 +1,174 @@
+// src/pages/OnlineOrdersPage.jsx — cashier / owner: online orders, assign delivery riders (link per rider, no login), see delivered + payment collected, customer reviews
+import { useEffect, useMemo, useState } from 'react'
+import toast from 'react-hot-toast'
+import { Phone, Navigation, UserPlus, Copy, MessageCircle, Star } from 'lucide-react'
+import { supabase } from '../lib/supabase'
+import { useStore } from '../store/useStore'
+import { useTr } from '../lib/tr'
+import './OnlineOrdersAdmin.css'
+
+const COLS = 'id,order_number,status,type,created_at,customer_name,customer_phone,delivery_address,customer_lat,customer_lng,total,delivery_fee,payment_pref,pay_ref,rider_id,rider_assigned_at,delivery_status,delivered_at,cash_collected,collected_amount,review_stars,review_comment,order_items(name,quantity,status,accepted_at)'
+
+export default function OnlineOrdersPage() {
+  const { L } = useTr()
+  const { tenant } = useStore()
+  const [orders, setOrders] = useState([])
+  const [riders, setRiders] = useState([])
+  const [tab, setTab] = useState('active')
+  const [showRiders, setShowRiders] = useState(false)
+  const [rf, setRf] = useState({ name: '', phone: '' })
+  const [busy, setBusy] = useState(false)
+  const [needSql, setNeedSql] = useState(false)
+
+  const cur = !tenant?.currency || tenant.currency === 'LKR' ? 'Rs.' : tenant.currency
+  const money = n => `${cur} ${Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+
+  async function load() {
+    if (!tenant?.id) return
+    const since = new Date(Date.now() - 2 * 86400000).toISOString()
+    const [o, r] = await Promise.all([
+      supabase.from('orders').select(COLS).eq('tenant_id', tenant.id).eq('source', 'online').gte('created_at', since).order('created_at', { ascending: false }).limit(150),
+      supabase.from('delivery_riders').select('*').eq('tenant_id', tenant.id).order('created_at'),
+    ])
+    if (r.error && /delivery_riders/.test(r.error.message || '')) { setNeedSql(true) }
+    if (!o.error) setOrders(o.data || [])
+    else {
+      // SQL patch 18 not run yet → load without the new columns
+      const o2 = await supabase.from('orders').select('id,order_number,status,type,created_at,customer_name,customer_phone,delivery_address,customer_lat,customer_lng,total,delivery_fee,payment_pref,pay_ref,order_items(name,quantity,status,accepted_at)').eq('tenant_id', tenant.id).eq('source', 'online').gte('created_at', since).order('created_at', { ascending: false }).limit(150)
+      setOrders(o2.data || []); setNeedSql(true)
+    }
+    if (!r.error) setRiders(r.data || [])
+  }
+
+  useEffect(() => {
+    if (!tenant?.id) return
+    load()
+    const ch = supabase.channel('onlineorders-' + tenant.id)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `tenant_id=eq.${tenant.id}` }, () => load())
+      .subscribe()
+    const iv = setInterval(load, 15000)
+    return () => { supabase.removeChannel(ch); clearInterval(iv) }
+  }, [tenant?.id])
+
+  const isDone = o => o.status === 'cancelled' || (o.type === 'delivery' ? !!o.delivered_at : ['served', 'completed', 'paid'].includes(o.status)) || ['completed', 'paid'].includes(o.status)
+  const list = useMemo(() => orders.filter(o => tab === 'active' ? !isDone(o) : isDone(o)), [orders, tab])
+  const activeRiders = riders.filter(r => r.active)
+  const riderOf = id => riders.find(r => r.id === id)
+  const link = r => `${window.location.origin}/rider/${r.token}`
+
+  async function addRider() {
+    const name = rf.name.trim()
+    if (name.length < 2) return toast.error(L('Enter the rider name', 'Rider ගේ නම ඇතුළත් කරන්න', 'ரைடர் பெயரை உள்ளிடவும்'))
+    setBusy(true)
+    const { error } = await supabase.from('delivery_riders').insert({ tenant_id: tenant.id, name, phone: rf.phone.trim() || null })
+    setBusy(false)
+    if (error) return toast.error(/delivery_riders/.test(error.message) ? L('Run SQL patch 18 first', 'මුලින් SQL patch 18 run කරන්න', 'முதலில் SQL patch 18 இயக்கவும்') : error.message)
+    setRf({ name: '', phone: '' }); load()
+  }
+  async function toggleRider(r) {
+    const { error } = await supabase.from('delivery_riders').update({ active: !r.active }).eq('id', r.id)
+    if (error) return toast.error(error.message)
+    load()
+  }
+  async function assign(o, riderId) {
+    if (!riderId) {
+      const { error } = await supabase.from('orders').update({ rider_id: null, rider_assigned_at: null, delivery_status: null }).eq('id', o.id)
+      if (error) return toast.error(error.message); return load()
+    }
+    const { error } = await supabase.from('orders').update({ rider_id: riderId, rider_assigned_at: new Date().toISOString(), delivery_status: 'assigned' }).eq('id', o.id)
+    if (error) return toast.error(error.message)
+    toast.success('🛵 ' + L('Rider assigned', 'Rider assign කළා', 'ரைடர் ஒதுக்கப்பட்டது'))
+    load()
+  }
+  function copy(text) { navigator.clipboard?.writeText(text); toast.success(L('Link copied', 'Link එක copy කළා', 'இணைப்பு நகலெடுக்கப்பட்டது')) }
+  function waUrl(r, o) {
+    let ph = String(r.phone || '').replace(/[^0-9]/g, '')
+    if (ph.startsWith('0')) ph = '94' + ph.slice(1)
+    const msg = `${L('New delivery', 'අලුත් delivery එකක්', 'புதிய டெலிவரி')}${o ? ' ' + o.order_number : ''} — ${link(r)}`
+    return `https://wa.me/${ph}?text=${encodeURIComponent(msg)}`
+  }
+  const mapUrl = o => o.customer_lat != null && o.customer_lng != null
+    ? `https://www.google.com/maps/search/?api=1&query=${o.customer_lat},${o.customer_lng}`
+    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.delivery_address || '')}`
+  const payLabel = { cash: '💵 Cash', card_on_delivery: '💳 Card at door', bank_transfer: '🏦 Bank transfer', qr_pay: '📲 QR pay' }
+  const statusChip = o => {
+    if (o.status === 'cancelled') return ['❌ ' + L('Cancelled', 'අවලංගුයි', 'ரத்து'), 'bad']
+    if (o.delivered_at) return ['✅ ' + L('Delivered', 'Delivered', 'டெலிவரி முடிந்தது'), 'ok']
+    const items = o.order_items || []
+    if (items.length && items.every(i => !i.accepted_at && i.status !== 'cancelled')) return ['⏳ ' + L('Waiting for accept', 'Accept බලාපොරොත්තුවෙන්', 'ஏற்கக் காத்திருக்கிறது'), 'warn']
+    if (o.delivery_status === 'picked') return ['🛵 ' + L('On the way', 'යනවා', 'வழியில்'), 'go']
+    if (o.delivery_status === 'assigned') return ['📦 ' + L('Rider assigned', 'Rider assign කළා', 'ரைடர் ஒதுக்கப்பட்டது'), 'go']
+    return ['👨‍🍳 ' + ({ ready: L('Ready', 'සූදානම්', 'தயார்'), preparing: L('Preparing', 'හදනවා', 'தயாராகிறது') }[o.status] || L('Accepted', 'Accept කළා', 'ஏற்கப்பட்டது')), 'go']
+  }
+
+  return (
+    <div className="oa-wrap">
+      {needSql && <div className="oa-warn">⚠ {L('Run SQL patch 18 (RUN_ME_ALL_PATCHES.sql) in Supabase to use riders and reviews.', 'Riders සහ reviews වලට Supabase එකේ SQL patch 18 (RUN_ME_ALL_PATCHES.sql) run කරන්න.', 'ரைடர்கள் மற்றும் மதிப்புரைகளுக்கு Supabase-இல் SQL patch 18 இயக்கவும்.')}</div>}
+
+      <div className="oa-bar">
+        <div className="oa-tabs">
+          <button className={tab === 'active' ? 'on' : ''} onClick={() => setTab('active')}>{L('Active', 'Active', 'செயலில்')}</button>
+          <button className={tab === 'done' ? 'on' : ''} onClick={() => setTab('done')}>{L('Done', 'අවසන්', 'முடிந்தவை')}</button>
+        </div>
+        <button className="btn" onClick={() => setShowRiders(v => !v)}><UserPlus size={16} /> {L('Delivery riders', 'Delivery riders', 'டெலிவரி ரைடர்கள்')} ({activeRiders.length})</button>
+      </div>
+
+      {showRiders && (
+        <div className="oa-card">
+          <div className="oa-row">
+            <input className="mn-input" placeholder={L('Rider name', 'Rider ගේ නම', 'ரைடர் பெயர்')} value={rf.name} onChange={e => setRf(f => ({ ...f, name: e.target.value }))} />
+            <input className="mn-input" placeholder={L('Phone (WhatsApp)', 'දුරකථනය (WhatsApp)', 'தொலைபேசி (WhatsApp)')} inputMode="tel" value={rf.phone} onChange={e => setRf(f => ({ ...f, phone: e.target.value }))} />
+            <button className="btn btn-primary" disabled={busy} onClick={addRider}>{L('Add', 'එක් කරන්න', 'சேர்')}</button>
+          </div>
+          {!riders.length && <div className="oa-muted">{L('Add each delivery boy once. He gets his own link — no login needed.', 'හැම delivery boy කෙනෙක්ම එක පාරක් add කරන්න. එයාට වෙනම link එකක් ලැබෙනවා — login ඕන නැහැ.', 'ஒவ்வொரு ரைடரையும் ஒருமுறை சேர்க்கவும். தனி இணைப்பு கிடைக்கும் — login தேவையில்லை.')}</div>}
+          {riders.map(r => (
+            <div key={r.id} className={`oa-rider ${r.active ? '' : 'off'}`}>
+              <div><b>🛵 {r.name}</b>{r.phone && <small> · {r.phone}</small>}</div>
+              <div className="oa-btns">
+                <button className="btn btn-ghost" onClick={() => copy(link(r))}><Copy size={14} /> {L('Link', 'Link', 'இணைப்பு')}</button>
+                {r.phone && <a className="btn btn-ghost" href={waUrl(r)} target="_blank" rel="noreferrer"><MessageCircle size={14} /> WhatsApp</a>}
+                <button className="btn btn-ghost" onClick={() => toggleRider(r)}>{r.active ? L('Disable', 'Disable', 'முடக்கு') : L('Enable', 'Enable', 'இயக்கு')}</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!list.length && <div className="oa-empty">{tab === 'active' ? L('No active online orders', 'Active online ඇණවුම් නැහැ', 'செயலில் ஆன்லைன் ஆர்டர்கள் இல்லை') : L('Nothing here yet', 'තවම නැහැ', 'இன்னும் இல்லை')}</div>}
+      {list.map(o => {
+        const [chip, cls] = statusChip(o)
+        const r = riderOf(o.rider_id)
+        const delivery = o.type === 'delivery'
+        return (
+          <div key={o.id} className="oa-card">
+            <div className="oa-top">
+              <b>{delivery ? '🛵' : '🏪'} {o.order_number}</b>
+              <span className={`oa-chip ${cls}`}>{chip}</span>
+              <small>{new Date(o.created_at).toLocaleString([], { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}</small>
+            </div>
+            <div>👤 {o.customer_name} · <a href={`tel:${o.customer_phone}`}><Phone size={13} /> {o.customer_phone}</a></div>
+            {delivery && o.delivery_address && <div>📍 {o.delivery_address} · <a href={mapUrl(o)} target="_blank" rel="noreferrer"><Navigation size={13} /> Google Maps</a></div>}
+            <div className="oa-items">{(o.order_items || []).filter(i => i.status !== 'cancelled').map((i, k) => <span key={k}>{i.quantity}× {i.name}</span>)}</div>
+            <div className="oa-money"><span>{payLabel[o.payment_pref] || o.payment_pref}{o.pay_ref ? ` · Ref ${o.pay_ref}` : ''}</span><b>{money(o.total)}{Number(o.delivery_fee) > 0 ? ` (${L('incl. delivery', 'delivery ඇතුළුව', 'டெலிவரி உட்பட')} ${money(o.delivery_fee)})` : ''}</b></div>
+
+            {delivery && !o.delivered_at && o.status !== 'cancelled' && (
+              <div className="oa-assign">
+                <select className="mn-input" value={o.rider_id || ''} onChange={e => assign(o, e.target.value)}>
+                  <option value="">{L('— Assign a rider —', '— Rider කෙනෙක් assign කරන්න —', '— ரைடரை ஒதுக்கவும் —')}</option>
+                  {activeRiders.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+                {r && r.phone && <a className="btn btn-primary" href={waUrl(r, o)} target="_blank" rel="noreferrer"><MessageCircle size={14} /> {L('Send to rider', 'Rider ට යවන්න', 'ரைடருக்கு அனுப்பு')}</a>}
+              </div>
+            )}
+            {delivery && o.delivered_at && (
+              <div className="oa-done">✅ {r?.name || ''} · {new Date(o.delivered_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {o.cash_collected ? `💰 ${L('collected', 'ලැබුණා', 'பெறப்பட்டது')} ${money(o.collected_amount)}` : L('nothing to collect', 'අරගන්න දෙයක් නැහැ', 'வாங்க எதுவும் இல்லை')}</div>
+            )}
+            {o.review_stars && (
+              <div className="oa-review">{[1, 2, 3, 4, 5].map(n => <Star key={n} size={16} fill={n <= o.review_stars ? '#f59e0b' : 'none'} color="#f59e0b" />)}{o.review_comment && <span> “{o.review_comment}”</span>}</div>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}

@@ -7,6 +7,7 @@ export const ROLE_ACCESS = {
   '/dashboard':    ['owner', 'manager', 'cashier'],
   '/tables':       ['owner', 'manager', 'cashier', 'waiter', 'receptionist'],
   '/orders':       ['owner', 'manager', 'cashier', 'waiter', 'kitchen'],
+  '/online-orders':['owner', 'manager', 'cashier'],
   '/kitchen':      ['owner', 'manager', 'kitchen'],
   '/print-station':['owner', 'manager', 'cashier', 'kitchen'],
   '/pos':          ['owner', 'manager', 'cashier', 'waiter'],

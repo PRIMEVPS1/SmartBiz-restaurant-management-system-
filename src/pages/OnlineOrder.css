@@ -84,3 +84,27 @@
 .oo-qrimg { width: 220px; max-width: 100%; align-self: center; background: #fff; border-radius: 12px; padding: 8px; box-sizing: border-box; }
 .oo-waiting { background: rgba(245,158,11,.14); color: #f59e0b; border-radius: 14px; padding: 10px 12px; font-weight: 700; margin-bottom: 10px; }
 .oo-waiting a { color: inherit; text-decoration: underline; margin-left: 6px; }
+
+/* rider page */
+.rd-card { margin-bottom: 12px; gap: 6px; }
+.rd-top { display: flex; justify-content: space-between; align-items: center; }
+.rd-chip { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 12px; background: var(--s2); color: var(--t2); }
+.rd-chip.go { background: rgba(41,182,246,.18); color: var(--accent); }
+.rd-name a, .rd-addr a { color: var(--accent); font-weight: 700; text-decoration: none; }
+.rd-addr { font-weight: 600; }
+.rd-map { display: block; text-align: center; padding: 12px; border-radius: 14px; background: var(--accent); color: #00131f; font-weight: 800; text-decoration: none; }
+.rd-items { background: var(--s2); border-radius: 12px; padding: 8px 10px; font-size: 14px; }
+.rd-pay { border-radius: 12px; padding: 10px 12px; font-weight: 700; }
+.rd-pay.collect { background: rgba(245,158,11,.15); color: #f59e0b; }
+.rd-pay.paid { background: rgba(22,163,74,.14); color: #16a34a; }
+.rd-btns { display: flex; gap: 8px; }
+.rd-btns button { flex: 1; min-height: 50px; border: 0; border-radius: 14px; font: inherit; font-weight: 800; cursor: pointer; }
+.rd-b1 { background: var(--s2); color: var(--text); border: 1px solid var(--border2) !important; flex: 0 0 38% !important; }
+.rd-b2 { background: #16a34a; color: #fff; }
+.rd-btns button:disabled { opacity: .5; }
+
+/* review */
+.oo-stars { display: flex; justify-content: center; gap: 4px; }
+.oo-stars button { border: 0; background: none; padding: 2px; cursor: pointer; }
+.oo-review textarea { font: inherit; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border2); background: var(--s2); color: var(--text); resize: vertical; }
+.oo-google { display: block; text-align: center; padding: 12px; border-radius: 14px; border: 1.5px solid #f59e0b; color: #f59e0b; font-weight: 800; text-decoration: none; }

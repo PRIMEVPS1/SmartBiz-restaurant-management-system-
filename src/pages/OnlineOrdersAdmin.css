@@ -1,0 +1,28 @@
+/* src/pages/OnlineOrdersAdmin.css */
+.oa-wrap { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 40px; }
+.oa-warn { background: rgba(245,158,11,.15); color: #f59e0b; border-radius: 12px; padding: 10px 12px; font-weight: 600; }
+.oa-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.oa-tabs { display: flex; background: var(--s2); border-radius: 12px; padding: 3px; }
+.oa-tabs button { border: 0; background: none; color: var(--t2); font: inherit; font-weight: 700; padding: 8px 18px; border-radius: 10px; cursor: pointer; }
+.oa-tabs button.on { background: var(--accent); color: #00131f; }
+.oa-card { background: var(--s1); border: 1px solid var(--border); border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.oa-card a { color: var(--accent); text-decoration: none; font-weight: 600; }
+.oa-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.oa-top small { margin-left: auto; color: var(--t2); }
+.oa-chip { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 12px; background: var(--s2); }
+.oa-chip.warn { background: rgba(245,158,11,.18); color: #f59e0b; }
+.oa-chip.go { background: rgba(41,182,246,.18); color: var(--accent); }
+.oa-chip.ok { background: rgba(22,163,74,.18); color: #16a34a; }
+.oa-chip.bad { background: rgba(239,68,68,.18); color: #ef4444; }
+.oa-items { display: flex; flex-wrap: wrap; gap: 6px; }
+.oa-items span { background: var(--s2); border-radius: 10px; padding: 3px 9px; font-size: 13px; }
+.oa-money { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.oa-assign { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.oa-assign select { flex: 1; min-width: 160px; }
+.oa-done { background: rgba(22,163,74,.12); color: #16a34a; border-radius: 10px; padding: 8px 10px; font-weight: 700; }
+.oa-review { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; color: var(--t2); }
+.oa-row { display: flex; gap: 8px; flex-wrap: wrap; } .oa-row .mn-input { flex: 1; min-width: 130px; }
+.oa-rider { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--border); }
+.oa-rider.off { opacity: .5; }
+.oa-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.oa-muted, .oa-empty { color: var(--t2); text-align: center; padding: 14px 0; }

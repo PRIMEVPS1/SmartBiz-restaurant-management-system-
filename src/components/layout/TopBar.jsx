@@ -6,6 +6,7 @@ import LanguageSwitcher from '../LanguageSwitcher'
 import IncomingOrders from '../IncomingOrders'
 import ReadyOrders from '../ReadyOrders'
 import NewOrderAlarm from '../NewOrderAlarm'
+import DeliveryNotifier from '../DeliveryNotifier'
 import { useI18n } from '../../lib/i18n'
 import { useTheme } from '../../lib/theme'
 import { canAccess } from '../../lib/permissions'
@@ -39,6 +40,7 @@ export default function TopBar({ staff, tenant, sidebarOpen, onToggleMenu, onLog
         {theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
       </button>
       <NewOrderAlarm />
+      <DeliveryNotifier />
       <IncomingOrders inline />
       <ReadyOrders inline />
       <div className="tb-user" ref={box}>

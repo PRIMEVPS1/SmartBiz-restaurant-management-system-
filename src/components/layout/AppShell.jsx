@@ -8,7 +8,7 @@ import toast from 'react-hot-toast'
 import {
   LayoutDashboard, Armchair, ClipboardList, ChefHat, Printer, Receipt, BedDouble, CalendarDays,
   UtensilsCrossed, SlidersHorizontal, Boxes, Users, Gift, Landmark, Undo2, BarChart3, Settings,
-  Crown, LogOut, Sun, Moon, WifiOff, ChevronRight, X,
+  Crown, LogOut, Sun, Moon, WifiOff, ChevronRight, X, Bike,
 } from 'lucide-react'
 import LanguageSwitcher from '../LanguageSwitcher'
 import { useI18n } from '../../lib/i18n'
@@ -29,6 +29,7 @@ const NAV = [
   { path: '/dashboard',     Icon: LayoutDashboard, label: 'Dashboard',        tk: 'nav.dashboard' },
   { path: '/tables',        Icon: Armchair,        label: 'Tables & QR',      tk: 'nav.tables' },
   { path: '/orders',        Icon: ClipboardList,   label: 'Orders',           tk: 'nav.orders' },
+  { path: '/online-orders', Icon: Bike,            label: 'Online Orders',    tk: 'nav.online', module: 'online' },
   { path: '/kitchen',       Icon: ChefHat,         label: 'Kitchen Display',  tk: 'nav.kitchen' },
   { path: '/print-station', Icon: Printer,         label: 'Print Station',    tk: 'nav.printStation', module: 'kitchen' },
   { path: '/pos',           Icon: Receipt,         label: 'Billing & POS',    tk: 'nav.pos' },

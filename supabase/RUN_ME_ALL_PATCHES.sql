@@ -911,3 +911,128 @@ END $$;
 GRANT EXECUTE ON FUNCTION get_online_menu(TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION place_online_order(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, JSONB, NUMERIC, NUMERIC, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION get_online_order(TEXT) TO anon, authenticated;
+
+
+-- ################################################################################
+-- PATCH 18 — Delivery riders (link per rider, no login), delivered + payment-collected status, customer review.   Safe to re-run.
+-- ################################################################################
+CREATE TABLE IF NOT EXISTS delivery_riders (
+  id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id  UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  name       TEXT NOT NULL,
+  phone      TEXT,
+  token      TEXT NOT NULL UNIQUE DEFAULT (replace(gen_random_uuid()::text,'-','') || substr(replace(gen_random_uuid()::text,'-',''),1,8)),
+  active     BOOLEAN DEFAULT true,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+ALTER TABLE delivery_riders ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "riders_staff" ON delivery_riders;
+CREATE POLICY "riders_staff" ON delivery_riders FOR ALL
+  USING      (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager','cashier'))
+  WITH CHECK (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager','cashier'));
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS rider_id           UUID REFERENCES delivery_riders(id) ON DELETE SET NULL;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS rider_assigned_at  TIMESTAMPTZ;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_status    TEXT;            -- assigned | picked | delivered
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivered_at       TIMESTAMPTZ;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS cash_collected     BOOLEAN DEFAULT false;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS collected_amount   NUMERIC(10,2);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS review_stars       INT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS review_comment     TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS reviewed_at        TIMESTAMPTZ;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS google_review_url TEXT;
+CREATE INDEX IF NOT EXISTS orders_rider_idx ON orders(rider_id) WHERE rider_id IS NOT NULL;
+
+-- rider page (/rider/<token>) — the token is the rider's secret link
+CREATE OR REPLACE FUNCTION rider_get_orders(p_token TEXT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE r delivery_riders; ten tenants;
+BEGIN
+  SELECT * INTO r FROM delivery_riders WHERE token = p_token AND active LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT * INTO ten FROM tenants WHERE id = r.tenant_id;
+  IF NOT ten.active OR tenant_is_locked(ten.id) THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object(
+    'rider', r.name, 'restaurant', ten.name, 'restaurant_phone', ten.phone, 'currency', ten.currency,
+    'orders', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+        'id', o.id, 'order_number', o.order_number, 'customer_name', o.customer_name, 'phone', o.customer_phone,
+        'address', o.delivery_address, 'lat', o.customer_lat, 'lng', o.customer_lng,
+        'total', o.total, 'delivery_fee', COALESCE(o.delivery_fee,0), 'payment_pref', o.payment_pref, 'pay_ref', o.pay_ref,
+        'delivery_status', o.delivery_status, 'assigned_at', o.rider_assigned_at, 'delivered_at', o.delivered_at,
+        'cash_collected', COALESCE(o.cash_collected,false), 'collected_amount', o.collected_amount,
+        'items', COALESCE((SELECT jsonb_agg(jsonb_build_object('name', oi.name, 'quantity', oi.quantity) ORDER BY oi.created_at)
+                           FROM order_items oi WHERE oi.order_id = o.id AND oi.status <> 'cancelled'), '[]'::jsonb)
+      ) ORDER BY o.rider_assigned_at DESC)
+      FROM orders o
+      WHERE o.rider_id = r.id AND o.status <> 'cancelled'
+        AND (o.delivery_status IS DISTINCT FROM 'delivered' OR o.delivered_at > now() - interval '12 hours')
+    ), '[]'::jsonb));
+END $$;
+
+-- p_status: 'picked' | 'delivered';  p_collected = amount of cash / card money the rider collected (NULL = nothing collected)
+CREATE OR REPLACE FUNCTION rider_update_order(p_token TEXT, p_order UUID, p_status TEXT, p_collected NUMERIC DEFAULT NULL)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE r delivery_riders; o orders;
+BEGIN
+  SELECT * INTO r FROM delivery_riders WHERE token = p_token AND active LIMIT 1;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Invalid rider link'; END IF;
+  SELECT * INTO o FROM orders WHERE id = p_order AND rider_id = r.id LIMIT 1;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Order not assigned to you'; END IF;
+  IF o.status = 'cancelled' THEN RAISE EXCEPTION 'Order was cancelled'; END IF;
+  IF p_status = 'picked' THEN
+    IF o.delivery_status = 'delivered' THEN RAISE EXCEPTION 'Already delivered'; END IF;
+    UPDATE orders SET delivery_status = 'picked' WHERE id = o.id;
+  ELSIF p_status = 'delivered' THEN
+    IF o.delivery_status = 'delivered' THEN RETURN jsonb_build_object('ok', true); END IF;
+    UPDATE orders SET delivery_status = 'delivered', delivered_at = now(),
+           cash_collected = (p_collected IS NOT NULL AND p_collected > 0), collected_amount = CASE WHEN p_collected > 0 THEN round(p_collected, 2) END,
+           status = CASE WHEN status IN ('completed','paid') THEN status ELSE 'served' END
+     WHERE id = o.id;
+  ELSE
+    RAISE EXCEPTION 'Invalid status';
+  END IF;
+  RETURN jsonb_build_object('ok', true);
+END $$;
+
+-- customer review (once per order, after the food arrived)
+CREATE OR REPLACE FUNCTION rate_online_order(p_token TEXT, p_stars INT, p_comment TEXT DEFAULT NULL)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE o orders;
+BEGIN
+  SELECT * INTO o FROM orders WHERE track_token = p_token LIMIT 1;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Order not found'; END IF;
+  IF p_stars IS NULL OR p_stars < 1 OR p_stars > 5 THEN RAISE EXCEPTION 'Rating 1-5'; END IF;
+  IF o.reviewed_at IS NOT NULL THEN RAISE EXCEPTION 'Already reviewed'; END IF;
+  IF NOT (o.delivered_at IS NOT NULL OR o.status IN ('served','completed','paid')) THEN RAISE EXCEPTION 'You can rate after your order arrives'; END IF;
+  UPDATE orders SET review_stars = p_stars, review_comment = NULLIF(left(trim(COALESCE(p_comment,'')), 500), ''), reviewed_at = now() WHERE id = o.id;
+  RETURN jsonb_build_object('ok', true);
+END $$;
+
+-- tracking page: rider, delivery status, review state, Google review link
+CREATE OR REPLACE FUNCTION get_online_order(p_token TEXT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE o orders; ten tenants; rd delivery_riders;
+BEGIN
+  SELECT * INTO o FROM orders WHERE track_token = p_token LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT * INTO ten FROM tenants WHERE id = o.tenant_id;
+  IF o.rider_id IS NOT NULL THEN SELECT * INTO rd FROM delivery_riders WHERE id = o.rider_id; END IF;
+  RETURN jsonb_build_object(
+    'order_number', o.order_number, 'status', o.status, 'type', o.type, 'total', o.total, 'delivery_fee', COALESCE(o.delivery_fee,0),
+    'payment_pref', o.payment_pref, 'customer_name', o.customer_name, 'created_at', o.created_at,
+    'restaurant', ten.name, 'slug', ten.slug, 'currency', ten.currency, 'prep_min', COALESCE(ten.online_prep_min,30),
+    'restaurant_phone', ten.phone,
+    'accepted', EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.accepted_at IS NOT NULL),
+    'delivery_status', o.delivery_status, 'delivered_at', o.delivered_at,
+    'rider_name', rd.name, 'rider_phone', rd.phone,
+    'review_stars', o.review_stars, 'review_comment', o.review_comment,
+    'google_review_url', ten.google_review_url,
+    'items', COALESCE((SELECT jsonb_agg(jsonb_build_object('name', oi.name, 'quantity', oi.quantity, 'price', oi.price) ORDER BY oi.created_at)
+                       FROM order_items oi WHERE oi.order_id = o.id), '[]'::jsonb));
+END $$;
+
+GRANT EXECUTE ON FUNCTION rider_get_orders(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION rider_update_order(TEXT, UUID, TEXT, NUMERIC) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION rate_online_order(TEXT, INT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION get_online_order(TEXT) TO anon, authenticated;

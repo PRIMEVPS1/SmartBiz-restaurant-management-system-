@@ -41,7 +41,7 @@ const BLANK = {
   business_type: 'restaurant', display_currencies: [], extra_levies: [],
   online_enabled: false, online_pickup: true, online_delivery: true, online_card_ok: true,
   online_delivery_fee: 0, online_min_order: 0, online_prep_min: 30,
-  online_bank_ok: false, online_qr_ok: false, online_bank_details: '', online_accept_sec: 60,
+  online_bank_ok: false, online_qr_ok: false, online_bank_details: '', online_accept_sec: 60, google_review_url: '',
 }
 const fromTenant = tn => ({
   ...BLANK,
@@ -56,7 +56,7 @@ const fromTenant = tn => ({
   business_type: tn.business_type || 'restaurant',
   online_enabled: !!tn.online_enabled, online_pickup: tn.online_pickup !== false, online_delivery: tn.online_delivery !== false, online_card_ok: tn.online_card_ok !== false,
   online_delivery_fee: tn.online_delivery_fee ?? 0, online_min_order: tn.online_min_order ?? 0, online_prep_min: tn.online_prep_min ?? 30,
-  online_bank_ok: !!tn.online_bank_ok, online_qr_ok: !!tn.online_qr_ok, online_bank_details: tn.online_bank_details || '', online_accept_sec: tn.online_accept_sec ?? 60,
+  online_bank_ok: !!tn.online_bank_ok, online_qr_ok: !!tn.online_qr_ok, online_bank_details: tn.online_bank_details || '', online_accept_sec: tn.online_accept_sec ?? 60, google_review_url: tn.google_review_url || '',
   display_currencies: Array.isArray(tn.display_currencies) ? tn.display_currencies.map(c => ({ code: c.code, rate: c.rate })) : [],
   extra_levies: Array.isArray(tn.extra_levies) ? tn.extra_levies.map(l => ({ name: l.name, rate: l.rate, compound: l.compound !== false })) : [],
 })
@@ -122,6 +122,7 @@ export default function SettingsPage() {
         kds_warn_min: Number(form.kds_warn_min) || 10, kds_urgent_min: Number(form.kds_urgent_min) || 20,
         online_delivery_fee: Number(form.online_delivery_fee) || 0, online_min_order: Number(form.online_min_order) || 0, online_prep_min: Number(form.online_prep_min) || 30,
         online_bank_ok: !!form.online_bank_ok, online_qr_ok: !!form.online_qr_ok, online_accept_sec: Math.min(600, Math.max(15, Number(form.online_accept_sec) || 60)),
+        google_review_url: /^https?:\/\//i.test(String(form.google_review_url || '').trim()) ? String(form.google_review_url).trim() : null,
         display_currencies: cleanCur, extra_levies: cleanLev,
       }
       if (JSON.stringify(cleanCur) !== JSON.stringify(fromTenant(tenant).display_currencies.map(c => ({ code: c.code, rate: Number(c.rate) || 0 })))) payload.currencies_updated_at = new Date().toISOString()
@@ -466,6 +467,10 @@ export default function SettingsPage() {
                     <input className="mn-input" type="number" min="5" value={form.online_prep_min} onChange={e => set('online_prep_min', e.target.value)} disabled={dis} />
                   </Field>
                 </div>
+                <Field label={L('Google review link (optional)', 'Google review link එක (අත්‍යවශ්‍ය නොවේ)', 'Google மதிப்புரை இணைப்பு (விருப்பம்)')}
+                       hint={L('Customers see a "Leave a Google review" button after their order arrives. Google Maps → your business → "Get more reviews" → copy the link.', 'Order එක ලැබුණාම customer ට "Google review එකක් දාන්න" button එක පෙන්වනවා. Google Maps → ඔබේ business → "Get more reviews" → link එක copy කරන්න.', 'ஆர்டர் வந்ததும் "Google மதிப்புரை இடுங்கள்" பொத்தான் தெரியும். Google Maps → உங்கள் வணிகம் → "Get more reviews" → இணைப்பை நகலெடுக்கவும்.')}>
+                  <input className="mn-input" placeholder="https://g.page/r/..." value={form.google_review_url} onChange={e => set('google_review_url', e.target.value)} disabled={dis} />
+                </Field>
                 <Field label={L('Your online ordering link', 'ඔබේ ඔන්ලයින් ඇණවුම් link එක', 'உங்கள் ஆன்லைன் ஆர்டர் இணைப்பு')}
                        hint={L('Put this link on Facebook, WhatsApp and Google. Customers need no account. Save the settings first.', 'මෙම link එක Facebook, WhatsApp සහ Google වල දාන්න. ගනුදෙනුකරුවන්ට ගිණුමක් අවශ්‍ය නෑ. මුලින් settings සුරකින්න.', 'இந்த இணைப்பை Facebook, WhatsApp, Google-இல் வையுங்கள். வாடிக்கையாளர்களுக்குக் கணக்கு தேவையில்லை. முதலில் அமைப்புகளைச் சேமிக்கவும்.')}>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

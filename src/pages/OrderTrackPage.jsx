@@ -1,7 +1,8 @@
 // src/pages/OrderTrackPage.jsx — public order tracking (/track/<token>): Received → Preparing → Ready → Completed
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { CheckCircle2, ChefHat, PackageCheck, ClipboardCheck, X } from 'lucide-react'
+import { CheckCircle2, ChefHat, PackageCheck, ClipboardCheck, X, Star } from 'lucide-react'
+import toast from 'react-hot-toast'
 import { supabase } from '../lib/supabase'
 import LanguageSwitcher from '../components/LanguageSwitcher'
 import { useTr } from '../lib/tr'
@@ -11,6 +12,9 @@ export default function OrderTrackPage() {
   const { token } = useParams()
   const { L } = useTr()
   const [o, setO] = useState(undefined)     // undefined = loading, null = not found
+  const [stars, setStars] = useState(0)
+  const [comment, setComment] = useState('')
+  const [sending, setSending] = useState(false)
 
   useEffect(() => {
     let stop = false
@@ -29,14 +33,26 @@ export default function OrderTrackPage() {
   if (o === null) return <div className="oo-center"><div style={{ fontSize: 42 }}>😕</div><h2>{L('Order not found', 'ඇණවුම හමු නොවීය', 'ஆர்டர் கிடைக்கவில்லை')}</h2></div>
 
   const money = n => `${o.currency === 'LKR' ? 'Rs.' : o.currency} ${Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
-  const stage = o.status === 'cancelled' ? -1 : ['pending', 'confirmed'].includes(o.status) ? 0 : o.status === 'preparing' ? 1 : o.status === 'ready' ? 2 : 3
+  const stage = o.status === 'cancelled' ? -1 : o.delivery_status === 'delivered' ? 3 : o.delivery_status === 'picked' ? 2 : ['pending', 'confirmed'].includes(o.status) ? 0 : o.status === 'preparing' ? 1 : o.status === 'ready' ? 2 : 3
   const delivery = o.type === 'delivery'
+  const canReview = stage >= 3 && !o.review_stars
+  async function sendReview() {
+    if (!stars || sending) return
+    setSending(true)
+    try {
+      const { error } = await supabase.rpc('rate_online_order', { p_token: token, p_stars: stars, p_comment: comment })
+      if (error) throw error
+      toast.success(L('Thank you for your feedback!', 'ඔබේ අදහසට ස්තූතියි!', 'உங்கள் கருத்துக்கு நன்றி!'))
+      const { data } = await supabase.rpc('get_online_order', { p_token: token }); if (data) setO(data)
+    } catch (e) { toast.error((e && e.message) || 'Failed') }
+    setSending(false)
+  }
   const waiting = stage === 0 && o.accepted === false          // restaurant has not pressed Accept yet
   const payTxt = { card_on_delivery: '💳 ' + L('Card at the door', 'card machine එකෙන්', 'கார்டு இயந்திரம்'), bank_transfer: '🏦 ' + L('Bank transfer', 'Bank transfer', 'வங்கி பரிமாற்றம்'), qr_pay: '📲 ' + L('QR pay', 'QR pay', 'QR கட்டணம்') }[o.payment_pref] || '💵 ' + L('Cash', 'Cash', 'பணம்')
   const steps = [
     { Icon: ClipboardCheck, t: waiting ? L('Order sent', 'ඇණවුම යැවුවා', 'ஆர்டர் அனுப்பப்பட்டது') : L('Order accepted', 'ඇණවුම භාර ගත්තා', 'ஆர்டர் ஏற்கப்பட்டது') },
     { Icon: ChefHat,        t: L('Preparing', 'සූදානම් කරමින්', 'தயாராகிறது') },
-    { Icon: PackageCheck,   t: delivery ? L('Ready — on the way soon', 'සූදානම් — ඉක්මනින් එනවා', 'தயார் — விரைவில் வரும்') : L('Ready for pickup', 'රැගෙන යන්න සූදානම්', 'பிக்கப்புக்குத் தயார்') },
+    { Icon: PackageCheck,   t: delivery ? (o.delivery_status === 'picked' ? L('On the way 🛵', 'එනවා 🛵', 'வழியில் 🛵') : L('Ready — on the way soon', 'සූදානම් — ඉක්මනින් එනවා', 'தயார் — விரைவில் வரும்')) : L('Ready for pickup', 'රැගෙන යන්න සූදානම්', 'பிக்கப்புக்குத் தயார்') },
     { Icon: CheckCircle2,   t: L('Completed', 'අවසන්', 'முடிந்தது') },
   ]
 
@@ -70,6 +86,25 @@ export default function OrderTrackPage() {
           <div className="oo-sum"><div className="oo-total"><span>{L('Total', 'මුළු එකතුව', 'மொத்தம்')}</span><span>{money(o.total)}</span></div></div>
         </div>
         <p className="oo-track-note">{L('This page updates by itself. Keep it open or save the link.', 'මෙම පිටුව ඉබේම යාවත්කාලීන වේ. විවෘතව තබන්න හෝ link එක save කරගන්න.', 'இந்தப் பக்கம் தானாகப் புதுப்பிக்கப்படும். திறந்து வைக்கவும் அல்லது இணைப்பைச் சேமிக்கவும்.')}</p>
+        {delivery && o.rider_name && stage >= 0 && stage < 3 && o.delivery_status && (
+          <div className="oo-card" style={{ marginTop: 12 }}>
+            <b>🛵 {L('Your rider', 'ඔබේ rider', 'உங்கள் ரைடர்')}: {o.rider_name}</b>
+            {o.rider_phone && <a href={`tel:${o.rider_phone}`} className="oo-back" style={{ padding: 4, textAlign: 'left' }}>📞 {o.rider_phone}</a>}
+          </div>
+        )}
+        {stage >= 3 && (
+          <div className="oo-card oo-review" style={{ marginTop: 12 }}>
+            {o.review_stars ? (
+              <b>{L('Thanks for rating us', 'ඇගයීමට ස්තූතියි', 'மதிப்பீட்டிற்கு நன்றி')} {'⭐'.repeat(o.review_stars)}</b>
+            ) : (<>
+              <b>{L('How was everything?', 'හැමදේම කොහොමද?', 'எல்லாம் எப்படி இருந்தது?')}</b>
+              <div className="oo-stars">{[1, 2, 3, 4, 5].map(n => <button key={n} type="button" onClick={() => setStars(n)} aria-label={`${n}`}><Star size={32} fill={n <= stars ? '#f59e0b' : 'none'} color="#f59e0b" /></button>)}</div>
+              <textarea rows={2} value={comment} onChange={e => setComment(e.target.value)} maxLength={500} placeholder={L('Comment (optional)', 'අදහසක් (අත්‍යවශ්‍ය නොවේ)', 'கருத்து (விருப்பம்)')} />
+              <button className="oo-place" disabled={!stars || sending} onClick={sendReview}>{L('Send', 'යවන්න', 'அனுப்பு')}</button>
+            </>)}
+            {o.google_review_url && <a className="oo-google" href={o.google_review_url} target="_blank" rel="noreferrer">⭐ {L('Also leave a Google review', 'Google review එකක්ත් දාන්න', 'Google மதிப்புரையும் இடுங்கள்')}</a>}
+          </div>
+        )}
         {o.slug && <Link className="oo-back" to={`/order/${o.slug}`}>← {L('Back to menu', 'Menu එකට ආපසු', 'மெனுவுக்குத் திரும்பு')}</Link>}
       </div>
     </div>

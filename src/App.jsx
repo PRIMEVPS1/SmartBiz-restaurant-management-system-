@@ -32,6 +32,8 @@ import AdminPage        from './pages/AdminPage'
 import LegalPage        from './pages/LegalPage'
 import OnlineOrderPage  from './pages/OnlineOrderPage'
 import OrderTrackPage   from './pages/OrderTrackPage'
+import RiderPage        from './pages/RiderPage'
+import OnlineOrdersPage from './pages/OnlineOrdersPage'
 import InstallPrompt    from './components/InstallPrompt'
 import LockedScreen     from './components/LockedScreen'
 import { canAccess, homeFor } from './lib/permissions'
@@ -156,12 +158,14 @@ export default function App() {
         <Route path="/menu/:qrToken"  element={<CustomerMenu />} />
         <Route path="/order/:slug"    element={<OnlineOrderPage />} />
         <Route path="/track/:token"   element={<OrderTrackPage />} />
+        <Route path="/rider/:token"   element={<RiderPage />} />
         <Route path="/" element={
           <ProtectedRoute ready={ready} isAdmin={isAdmin}><AppShell /></ProtectedRoute>
         }>
           <Route index                   element={<HomeRedirect />} />
           <Route path="dashboard"        element={<RoleRoute path="/dashboard"><Dashboard /></RoleRoute>} />
           <Route path="tables"           element={<RoleRoute path="/tables"><TablesPage /></RoleRoute>} />
+          <Route path="online-orders"    element={<RoleRoute path="/online-orders"><OnlineOrdersPage /></RoleRoute>} />
           <Route path="orders"           element={<RoleRoute path="/orders"><OrdersPage /></RoleRoute>} />
           <Route path="orders/:id"       element={<RoleRoute path="/orders"><OrdersPage /></RoleRoute>} />
           <Route path="kitchen"          element={<RoleRoute path="/kitchen"><KitchenPage /></RoleRoute>} />
