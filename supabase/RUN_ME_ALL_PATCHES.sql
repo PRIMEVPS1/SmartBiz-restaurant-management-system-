@@ -1036,3 +1036,33 @@ GRANT EXECUTE ON FUNCTION rider_get_orders(TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION rider_update_order(TEXT, UUID, TEXT, NUMERIC) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION rate_online_order(TEXT, INT, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION get_online_order(TEXT) TO anon, authenticated;
+
+
+-- ################################################################################
+-- PATCH 19 — Customer review on/off per restaurant (Settings → Online ordering).   Safe to re-run.
+-- ################################################################################
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS online_review_enabled BOOLEAN DEFAULT true;
+
+CREATE OR REPLACE FUNCTION get_online_order(p_token TEXT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE o orders; ten tenants; rd delivery_riders;
+BEGIN
+  SELECT * INTO o FROM orders WHERE track_token = p_token LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT * INTO ten FROM tenants WHERE id = o.tenant_id;
+  IF o.rider_id IS NOT NULL THEN SELECT * INTO rd FROM delivery_riders WHERE id = o.rider_id; END IF;
+  RETURN jsonb_build_object(
+    'order_number', o.order_number, 'status', o.status, 'type', o.type, 'total', o.total, 'delivery_fee', COALESCE(o.delivery_fee,0),
+    'payment_pref', o.payment_pref, 'customer_name', o.customer_name, 'created_at', o.created_at,
+    'restaurant', ten.name, 'slug', ten.slug, 'currency', ten.currency, 'prep_min', COALESCE(ten.online_prep_min,30),
+    'restaurant_phone', ten.phone,
+    'accepted', EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.accepted_at IS NOT NULL),
+    'delivery_status', o.delivery_status, 'delivered_at', o.delivered_at,
+    'rider_name', rd.name, 'rider_phone', rd.phone,
+    'review_stars', o.review_stars, 'review_comment', o.review_comment,
+    'google_review_url', ten.google_review_url,
+    'review_enabled', COALESCE(ten.online_review_enabled, true),
+    'items', COALESCE((SELECT jsonb_agg(jsonb_build_object('name', oi.name, 'quantity', oi.quantity, 'price', oi.price) ORDER BY oi.created_at)
+                       FROM order_items oi WHERE oi.order_id = o.id), '[]'::jsonb));
+END $$;
+GRANT EXECUTE ON FUNCTION get_online_order(TEXT) TO anon, authenticated;

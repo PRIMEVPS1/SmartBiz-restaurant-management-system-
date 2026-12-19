@@ -92,7 +92,7 @@ export default function OrderTrackPage() {
             {o.rider_phone && <a href={`tel:${o.rider_phone}`} className="oo-back" style={{ padding: 4, textAlign: 'left' }}>📞 {o.rider_phone}</a>}
           </div>
         )}
-        {stage >= 3 && (
+        {stage >= 3 && o.review_enabled !== false && (
           <div className="oo-card oo-review" style={{ marginTop: 12 }}>
             {o.review_stars ? (
               <b>{L('Thanks for rating us', 'ඇගයීමට ස්තූතියි', 'மதிப்பீட்டிற்கு நன்றி')} {'⭐'.repeat(o.review_stars)}</b>
