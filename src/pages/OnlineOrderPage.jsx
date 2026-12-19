@@ -247,6 +247,7 @@ export default function OnlineOrderPage() {
                   ) : (
                     <button type="button" className="oo-geo-btn" onClick={getLocation} disabled={geoBusy}><MapPin size={18} /> {geoBusy ? L('Getting location...', 'Location ගනිමින්...', 'இருப்பிடம் பெறுகிறது...') : L('Share my location (helps the rider find you)', 'මගේ location එක දෙන්න (rider ට ලේසි වෙනවා)', 'என் இருப்பிடத்தைப் பகிர் (ரைடருக்கு உதவும்)')}</button>
                   )}
+                  {!geo && <small className="oo-geo-note">{L('Please share your location — without it the rider only has your written address.', 'කරුණාකර location එක දෙන්න — නැත්නම් rider ට තියෙන්නේ ලියපු ලිපිනය විතරයි.', 'இருப்பிடத்தைப் பகிரவும் — இல்லையெனில் ரைடரிடம் எழுதிய முகவரி மட்டுமே இருக்கும்.')}</small>}
                 </div>
               )}
               <label>{L('Notes (optional)', 'සටහන් (අත්‍යවශ්‍ය නොවේ)', 'குறிப்புகள் (விருப்பம்)')}<textarea rows={2} value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} /></label>

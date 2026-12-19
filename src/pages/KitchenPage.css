@@ -84,3 +84,8 @@
 
 .kds-viewonly { display:flex; align-items:center; gap:8px; margin-bottom:14px; padding:10px 14px; border-radius:12px; background:var(--s2); border:1px dashed var(--border2); color:var(--t2); font-size:13px; font-weight:600; }
 .ki-check.ro { cursor:default; pointer-events:none; }
+
+/* serve (table / room) vs pack (takeaway / delivery) */
+.kds-kind { display: inline-block; margin-top: 3px; font-size: 11.5px; font-weight: 800; letter-spacing: .4px; padding: 2px 8px; border-radius: 8px; }
+.kds-kind.pack  { background: rgba(245,158,11,.2); color: #f59e0b; }
+.kds-kind.serve { background: rgba(41,182,246,.18); color: #29b6f6; }

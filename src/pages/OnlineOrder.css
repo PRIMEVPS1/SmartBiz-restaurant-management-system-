@@ -108,3 +108,4 @@
 .oo-stars button { border: 0; background: none; padding: 2px; cursor: pointer; }
 .oo-review textarea { font: inherit; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border2); background: var(--s2); color: var(--text); resize: vertical; }
 .oo-google { display: block; text-align: center; padding: 12px; border-radius: 14px; border: 1.5px solid #f59e0b; color: #f59e0b; font-weight: 800; text-decoration: none; }
+.oo-geo-note { display: block; margin-top: 6px; color: #f59e0b; font-size: 12.5px; }

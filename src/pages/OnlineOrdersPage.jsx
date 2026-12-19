@@ -98,7 +98,15 @@ export default function OnlineOrdersPage() {
   function waUrl(r, o) {
     let ph = String(r.phone || '').replace(/[^0-9]/g, '')
     if (ph.startsWith('0')) ph = '94' + ph.slice(1)
-    const msg = `${L('New delivery', 'අලුත් delivery එකක්', 'புதிய டெலிவரி')}${o ? ' ' + o.order_number : ''} — ${link(r)}${r.pin ? `  PIN: ${r.pin}` : ''}`
+    const lines = [`🛵 ${L('New delivery', 'අලුත් delivery එකක්', 'புதிய டெலிவரி')}${o ? ' ' + o.order_number : ''}`]
+    if (o) {
+      lines.push(`👤 ${o.customer_name || ''} · 📞 ${o.customer_phone || ''}`)
+      if (o.delivery_address) lines.push(`📍 ${o.delivery_address}`)
+      lines.push(`🗺 ${o.customer_lat != null && o.customer_lng != null ? `https://www.google.com/maps/dir/?api=1&destination=${o.customer_lat},${o.customer_lng}` : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(o.delivery_address || '')}`}`)
+      lines.push(`${payLabel[o.payment_pref] || ''} ${['cash', 'card_on_delivery'].includes(o.payment_pref) ? '— ' + L('COLLECT', 'අරගන්න', 'வாங்கவும்') + ' ' + money(o.total) : '— ' + L('already paid', 'ගෙවලා තියෙනවා', 'செலுத்தப்பட்டது')}`)
+    }
+    lines.push(`${link(r)}${r.pin ? `  PIN: ${r.pin}` : ''}`)
+    const msg = lines.join('\n')
     return `https://wa.me/${ph}?text=${encodeURIComponent(msg)}`
   }
   const mapUrl = o => o.customer_lat != null && o.customer_lng != null
@@ -163,7 +171,7 @@ export default function OnlineOrdersPage() {
               <small>{new Date(o.created_at).toLocaleString([], { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}</small>
             </div>
             <div>👤 {o.customer_name} · <a href={`tel:${o.customer_phone}`}><Phone size={13} /> {o.customer_phone}</a></div>
-            {delivery && o.delivery_address && <div>📍 {o.delivery_address} · <a href={mapUrl(o)} target="_blank" rel="noreferrer"><Navigation size={13} /> Google Maps</a></div>}
+            {delivery && o.delivery_address && <div>📍 {o.delivery_address} · <a href={mapUrl(o)} target="_blank" rel="noreferrer"><Navigation size={13} /> Google Maps</a>{o.customer_lat == null && <small style={{ color: '#f59e0b' }}> ⚠ {L('no GPS pin — address only', 'GPS pin එකක් නැහැ — ලිපිනය විතරයි', 'GPS இல்லை — முகவரி மட்டும்')}</small>}</div>}
             <div className="oa-items">{(o.order_items || []).filter(i => i.status !== 'cancelled').map((i, k) => <span key={k}>{i.quantity}× {i.name}</span>)}</div>
             <div className="oa-money"><span>{payLabel[o.payment_pref] || o.payment_pref}{o.pay_ref ? ` · Ref ${o.pay_ref}` : ''}</span><b>{money(o.total)}{Number(o.delivery_fee) > 0 ? ` (${L('incl. delivery', 'delivery ඇතුළුව', 'டெலிவரி உட்பட')} ${money(o.delivery_fee)})` : ''}</b></div>
 

@@ -33,9 +33,10 @@ export default function ReadyOrders({ inline = false }) {
 
   async function load() {
     if (!enabled || !navigator.onLine) return
-    const { data, error } = await supabase.from('orders')
-      .select('id, order_number, type, status, updated_at, restaurant_tables(number)')
+    const q = cols => supabase.from('orders').select(cols)
       .eq('tenant_id', tenant.id).in('status', touchless ? ['pending', 'preparing', 'ready', 'served'] : ['ready', 'served']).order('updated_at', { ascending: true }).limit(60)
+    let { data, error } = await q('id, order_number, type, status, updated_at, source, customer_name, restaurant_tables(number)')
+    if (error) ({ data, error } = await q('id, order_number, type, status, updated_at, restaurant_tables(number)'))   // SQL patch 15 not run yet
     if (error) return
     let list = data || []
     if (list.length) {      // already paid but the status never reached the server → hide and fix
@@ -100,13 +101,14 @@ export default function ReadyOrders({ inline = false }) {
             {rows.map(o => (
               <div key={o.id} style={{ display: 'flex', alignItems: 'center', gap: 10, border: '1px solid var(--border,rgba(255,255,255,.1))', borderRadius: 14, padding: 12, marginBottom: 8, background: 'var(--s2,#151c28)' }}>
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 800 }}>{o.restaurant_tables?.number ? `Table ${o.restaurant_tables.number}` : (o.type === 'takeaway' ? 'Takeaway' : 'Order')} <span style={{ fontWeight: 500, color: 'var(--t2,#9aa7bd)' }}>{o.order_number}</span></div>
+                  <div style={{ fontWeight: 800 }}>{o.restaurant_tables?.number ? `Table ${o.restaurant_tables.number}` : o.source === 'online' ? `${o.type === 'delivery' ? '🛵 Online delivery' : '🥡 Online pickup'}${o.customer_name ? ' · ' + o.customer_name : ''}` : (o.type === 'takeaway' ? 'Takeaway' : 'Order')} <span style={{ fontWeight: 500, color: 'var(--t2,#9aa7bd)' }}>{o.order_number}</span></div>
                   <div style={{ fontSize: 12.5, color: o.status === 'ready' ? '#4ade80' : 'var(--t2,#9aa7bd)' }}>{{ pending: '⏳ Waiting', preparing: '🍳 Cooking', ready: '🟢 Ready — food is out', served: '🛎 Served' }[o.status]}</div>
                 </div>
                 {o.status === 'pending'   && <button className="btn" onClick={() => stage(o, 'preparing')}>▶ Start</button>}
                 {o.status === 'preparing' && <button className="btn" onClick={() => stage(o, 'ready')}>✓ Ready</button>}
-                {o.status === 'ready'     && <button className="btn" onClick={() => stage(o, 'served')}>🛎 Served</button>}
-                {(o.status === 'ready' || o.status === 'served') && <button className="btn btn-primary" onClick={() => { setOpen(false); navigate(`/pos/${o.id}`) }}>💳 Bill</button>}
+                {o.status === 'ready'     && !(o.source === 'online' && o.type === 'delivery') && <button className="btn" onClick={() => stage(o, 'served')}>🛎 {o.source === 'online' ? 'Handed over' : 'Served'}</button>}
+                {o.status === 'ready'     && o.source === 'online' && o.type === 'delivery' && <button className="btn btn-primary" onClick={() => { setOpen(false); navigate('/online-orders') }}>🛵 Assign rider</button>}
+                {(o.status === 'served' || (o.status === 'ready' && !(o.source === 'online' && o.type === 'delivery'))) && <button className="btn btn-primary" onClick={() => { setOpen(false); navigate(`/pos/${o.id}`) }}>💳 Bill</button>}
               </div>
             ))}
           </div>

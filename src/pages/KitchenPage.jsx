@@ -245,7 +245,10 @@ export default function KitchenPage() {
 
 function KDSTicket({ ticket, urgency, elapsed, onStatus, onItemStatus, stationMode, readOnly }) {
   const { t } = useI18n()
-  const tableNum = ticket.restaurant_tables?.number || (ticket.room_id ? t('kd.room') : t('kd.takeaway'))
+  const isDelivery = ticket.type === 'delivery'
+  const tableNum = ticket.restaurant_tables?.number || (ticket.room_id ? t('kd.room') : isDelivery ? '🛵 DELIVERY' : t('kd.takeaway'))
+  const pack = !ticket.restaurant_tables?.number && !ticket.room_id          // takeaway / delivery → pack it, no table to serve
+  const online = ticket.source === 'online'
   const status = ticket.vstatus
   const waiting = status === 'pending' || status === 'confirmed'
   const total = ticket.items.length
@@ -257,6 +260,8 @@ function KDSTicket({ ticket, urgency, elapsed, onStatus, onItemStatus, stationMo
         <div className="kds-id">
           <div className="kds-table">{tableNum}</div>
           <div className="kds-num">{ticket.order_number}</div>
+          <div className={`kds-kind ${pack ? 'pack' : 'serve'}`}>{pack ? '📦 PACK' : '🍽 SERVE'}{online ? ' · ONLINE' : ''}</div>
+          {online && ticket.customer_name && <div className="kds-num">{ticket.customer_name}</div>}
         </div>
         <div className="kds-meta">
           <span className={`kds-time kt-${urgency}`}><Clock size={14} /> {elapsed}</span>
