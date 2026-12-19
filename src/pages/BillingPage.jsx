@@ -224,6 +224,17 @@ export default function BillingPage() {
   async function releaseTable() {
     try {
       if (!order?.table_id) return
+      if (isOnline()) {
+        // update the real table row on the server (the local copy may be missing, e.g. for tables that guests opened through the QR menu)
+        const { data: open } = await supabase.from('orders').select('id').eq('table_id', order.table_id).neq('id', order.id)
+          .in('status', ['pending', 'confirmed', 'preparing', 'ready', 'served']).limit(1)
+        if (open && open.length) return                       // another unpaid order is still open on this table
+        const { error } = await supabase.from('restaurant_tables').update({ status: 'available', updated_at: new Date().toISOString() }).eq('id', order.table_id)
+        if (!error) {
+          try { const lt = (await localGetAll('restaurant_tables')).find(x => x.id === order.table_id); if (lt) await localPut('restaurant_tables', { ...lt, status: 'available' }) } catch { /* local copy is optional */ }
+          return
+        }
+      }
       const all = await localGetAll('restaurant_tables')
       const t = all.find(x => x.id === order.table_id)
       if (t) await offlineWrite('restaurant_tables', 'UPDATE', { ...t, status: 'available', updated_at: new Date().toISOString() }, 'restaurant_tables')
