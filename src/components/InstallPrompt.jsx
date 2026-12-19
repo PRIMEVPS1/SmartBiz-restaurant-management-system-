@@ -1,9 +1,12 @@
 // src/components/InstallPrompt.jsx — "Install app" button for Android/Chrome (PWA)
 import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 
 export default function InstallPrompt() {
   const [evt, setEvt] = useState(null)
   const [hidden, setHidden] = useState(false)
+  const { pathname } = useLocation()
+  const publicPage = /^\/(order|track|menu|terms|privacy)(\/|$)/.test(pathname)   // customers get their own small order app, not the POS
 
   useEffect(() => {
     const onPrompt = (e) => { e.preventDefault(); setEvt(e) }
@@ -16,7 +19,7 @@ export default function InstallPrompt() {
     }
   }, [])
 
-  if (!evt || hidden) return null
+  if (!evt || hidden || publicPage) return null
 
   async function install() {
     evt.prompt()

@@ -25,3 +25,21 @@ export function ringNewOrder(times = 3) {
   try { navigator.vibrate && navigator.vibrate([300, 150, 300]) } catch { /* ignore */ }
   return true
 }
+
+// ONLINE order tone — a rising "siren" that sounds clearly different from the normal bell.  late=true → faster and higher (order waiting too long)
+export function ringOnlineOrder(late = false) {
+  if (!ctx || ctx.state !== 'running') return false
+  const t0 = ctx.currentTime
+  const sweeps = late ? 4 : 2
+  for (let r = 0; r < sweeps; r++) {
+    const o = ctx.createOscillator(), g = ctx.createGain()
+    const at = t0 + r * (late ? 0.45 : 0.7), len = late ? 0.4 : 0.6
+    o.type = 'sawtooth'
+    o.frequency.setValueAtTime(late ? 700 : 420, at)
+    o.frequency.exponentialRampToValueAtTime(late ? 1500 : 980, at + len * 0.9)
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.45, at + 0.04); g.gain.exponentialRampToValueAtTime(0.0001, at + len)
+    o.connect(g); g.connect(ctx.destination); o.start(at); o.stop(at + len + 0.05)
+  }
+  try { navigator.vibrate && navigator.vibrate(late ? [500, 120, 500, 120, 500] : [400, 150, 400]) } catch { /* ignore */ }
+  return true
+}

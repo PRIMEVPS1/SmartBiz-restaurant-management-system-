@@ -765,3 +765,149 @@ ALTER TABLE tenants ADD COLUMN IF NOT EXISTS service_charge_enabled BOOLEAN DEFA
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS corkage_type TEXT DEFAULT 'bottle';      -- bottle | flat | percent
 -- a service charge above 100 % is always a typing mistake (e.g. 150) → back to the default 10; check Settings afterwards
 UPDATE tenants SET service_charge = 10 WHERE service_charge > 100 OR service_charge < 0;
+
+
+-- ################################################################################
+-- PATCH 17 — Online orders: 4 payment choices (cash / card at door / bank transfer / QR pay), customer GPS location,
+--            online orders always wait for ACCEPT (own alarm tone + 1 minute target).   Safe to re-run.
+-- ################################################################################
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS online_bank_ok      BOOLEAN DEFAULT false;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS online_qr_ok        BOOLEAN DEFAULT false;     -- uses the payment QR image from Settings (pay_qr_url)
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS online_bank_details TEXT;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS online_accept_sec   INT     DEFAULT 60;
+ALTER TABLE orders  ADD COLUMN IF NOT EXISTS customer_lat NUMERIC(9,6);
+ALTER TABLE orders  ADD COLUMN IF NOT EXISTS customer_lng NUMERIC(9,6);
+ALTER TABLE orders  ADD COLUMN IF NOT EXISTS pay_ref      TEXT;                             -- bank / QR payment reference typed by the customer
+
+-- online orders are NOT auto-accepted (even in "auto" mode): the cashier / owner must press Accept (alarm rings until then)
+CREATE OR REPLACE FUNCTION order_items_accept_guard()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE m TEXT; src TEXT;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.accepted_at IS NULL THEN
+      SELECT order_accept_mode INTO m FROM tenants WHERE id = NEW.tenant_id;
+      SELECT source INTO src FROM orders WHERE id = NEW.order_id;
+      IF COALESCE(src, '') = 'online' THEN
+        NULL;   -- stays waiting
+      ELSIF COALESCE(m, 'auto') <> 'cashier' THEN
+        NEW.accepted_at := now();
+      END IF;
+    END IF;
+  ELSE
+    IF OLD.accepted_at    IS NOT NULL AND NEW.accepted_at    IS NULL THEN NEW.accepted_at    := OLD.accepted_at;    END IF;
+    IF OLD.kot_printed_at IS NOT NULL AND NEW.kot_printed_at IS NULL THEN NEW.kot_printed_at := OLD.kot_printed_at; END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE OR REPLACE FUNCTION get_online_menu(p_slug TEXT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE ten tenants;
+BEGIN
+  SELECT * INTO ten FROM tenants WHERE slug = lower(trim(p_slug)) LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  IF tenant_is_locked(ten.id) OR NOT tenant_online_ok(ten) THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object(
+    'tenant', jsonb_build_object('id',ten.id,'name',ten.name,'currency',ten.currency,'logo_url',ten.logo_url,
+              'tax_rate',ten.tax_rate,'vat_enabled',COALESCE(ten.vat_enabled,false),
+              'prices_include_vat',COALESCE(ten.prices_include_vat,false),
+              'pickup',COALESCE(ten.online_pickup,true),'delivery',COALESCE(ten.online_delivery,true),
+              'delivery_fee',COALESCE(ten.online_delivery_fee,0),'min_order',COALESCE(ten.online_min_order,0),
+              'prep_min',COALESCE(ten.online_prep_min,30),'card_ok',COALESCE(ten.online_card_ok,true),
+              'bank_ok',COALESCE(ten.online_bank_ok,false),
+              'bank_details',CASE WHEN COALESCE(ten.online_bank_ok,false) THEN ten.online_bank_details END,
+              'qr_ok',(COALESCE(ten.online_qr_ok,false) AND COALESCE(ten.pay_qr_url,'') <> ''),
+              'pay_qr_url',CASE WHEN COALESCE(ten.online_qr_ok,false) THEN ten.pay_qr_url END),
+    'categories', COALESCE((SELECT jsonb_agg(to_jsonb(c) ORDER BY c.sort_order)
+                  FROM menu_categories c WHERE c.tenant_id = ten.id AND c.active), '[]'::jsonb),
+    'items', COALESCE((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.sort_order)
+                  FROM menu_items i WHERE i.tenant_id = ten.id AND i.is_available), '[]'::jsonb)
+  );
+END $$;
+
+DROP FUNCTION IF EXISTS place_online_order(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, JSONB);
+CREATE OR REPLACE FUNCTION place_online_order(p_slug TEXT, p_name TEXT, p_phone TEXT, p_type TEXT, p_address TEXT,
+                                              p_pay TEXT, p_notes TEXT, p_items JSONB,
+                                              p_lat NUMERIC DEFAULT NULL, p_lng NUMERIC DEFAULT NULL, p_pay_ref TEXT DEFAULT NULL)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE ten tenants; o_id UUID; o_no TEXT; tok TEXT; sub NUMERIC := 0; tx NUMERIC := 0; fee NUMERIC := 0;
+        it JSONB; mi menu_items; q INT; nm TEXT; ph TEXT; recent INT; summary TEXT; lat NUMERIC := NULL; lng NUMERIC := NULL; pref TEXT;
+BEGIN
+  SELECT * INTO ten FROM tenants WHERE slug = lower(trim(p_slug)) LIMIT 1;
+  IF NOT FOUND OR tenant_is_locked(ten.id) OR NOT tenant_online_ok(ten) THEN RAISE EXCEPTION 'Online ordering is not available'; END IF;
+  nm := left(trim(COALESCE(p_name,'')), 60);  ph := left(regexp_replace(COALESCE(p_phone,''), '[^0-9+]', '', 'g'), 20);
+  IF length(nm) < 2 THEN RAISE EXCEPTION 'Name required'; END IF;
+  IF length(ph) < 7 THEN RAISE EXCEPTION 'Phone required'; END IF;
+  IF p_type NOT IN ('takeaway','delivery') THEN RAISE EXCEPTION 'Invalid order type'; END IF;
+  IF p_type = 'takeaway' AND NOT COALESCE(ten.online_pickup,true)   THEN RAISE EXCEPTION 'Pickup is not available'; END IF;
+  IF p_type = 'delivery' AND NOT COALESCE(ten.online_delivery,true) THEN RAISE EXCEPTION 'Delivery is not available'; END IF;
+  IF p_type = 'delivery' AND length(trim(COALESCE(p_address,''))) < 5 THEN RAISE EXCEPTION 'Address required'; END IF;
+  IF p_pay NOT IN ('cash','card_on_delivery','bank_transfer','qr_pay') THEN RAISE EXCEPTION 'Invalid payment'; END IF;
+  IF p_pay = 'card_on_delivery' AND NOT COALESCE(ten.online_card_ok,true) THEN RAISE EXCEPTION 'Card payment is not available'; END IF;
+  IF p_pay = 'bank_transfer' AND NOT COALESCE(ten.online_bank_ok,false) THEN RAISE EXCEPTION 'Bank transfer is not available'; END IF;
+  IF p_pay = 'qr_pay' AND NOT (COALESCE(ten.online_qr_ok,false) AND COALESCE(ten.pay_qr_url,'') <> '') THEN RAISE EXCEPTION 'QR payment is not available'; END IF;
+  IF jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) = 0 THEN RAISE EXCEPTION 'Empty order'; END IF;
+  SELECT count(*) INTO recent FROM orders WHERE tenant_id = ten.id AND source = 'online'
+     AND customer_phone = ph AND created_at > now() - interval '10 minutes';
+  IF recent >= 3 THEN RAISE EXCEPTION 'Too many orders, please wait a few minutes'; END IF;
+
+  IF p_type = 'delivery' AND p_lat IS NOT NULL AND p_lng IS NOT NULL AND p_lat BETWEEN -90 AND 90 AND p_lng BETWEEN -180 AND 180 THEN
+    lat := round(p_lat, 6); lng := round(p_lng, 6);
+  END IF;
+  pref := NULLIF(left(trim(COALESCE(p_pay_ref,'')), 60), '');
+
+  tok := substr(replace(gen_random_uuid()::text, '-', ''), 1, 16);
+  summary := 'ONLINE ' || upper(p_type) || ' | ' || nm || ' | ' || ph
+          || CASE WHEN p_type = 'delivery' THEN ' | ' || left(trim(p_address), 160) ELSE '' END
+          || ' | ' || CASE p_pay WHEN 'cash' THEN 'CASH' WHEN 'card_on_delivery' THEN 'CARD at door'
+                                 WHEN 'bank_transfer' THEN 'BANK TRANSFER' ELSE 'QR PAY' END
+          || CASE WHEN pref IS NOT NULL THEN ' (ref ' || pref || ')' ELSE '' END
+          || CASE WHEN COALESCE(p_notes,'') <> '' THEN ' | ' || left(p_notes, 200) ELSE '' END;
+
+  INSERT INTO orders (tenant_id, order_number, type, status, guest_count, notes, subtotal, service_charge, tax, total,
+                      source, customer_name, customer_phone, delivery_address, payment_pref, track_token, customer_lat, customer_lng, pay_ref)
+  VALUES (ten.id, '', p_type, 'pending', 1, summary, 0,0,0,0,
+          'online', nm, ph, CASE WHEN p_type = 'delivery' THEN left(trim(p_address), 250) END, p_pay, tok, lat, lng, pref)
+  RETURNING id, order_number INTO o_id, o_no;
+
+  FOR it IN SELECT * FROM jsonb_array_elements(p_items) LOOP
+    q := LEAST(GREATEST(COALESCE((it->>'qty')::INT,1),1),50);
+    SELECT * INTO mi FROM menu_items WHERE id = (it->>'id')::UUID AND tenant_id = ten.id AND is_available;
+    IF FOUND THEN
+      INSERT INTO order_items (tenant_id, order_id, menu_item_id, name, price, quantity, notes, status)
+      VALUES (ten.id, o_id, mi.id, mi.name, mi.price, q, NULLIF(left(COALESCE(it->>'note',''),200),''), 'pending');
+      sub := sub + mi.price * q;
+    END IF;
+  END LOOP;
+  IF sub = 0 THEN RAISE EXCEPTION 'No valid items'; END IF;
+  IF sub < COALESCE(ten.online_min_order,0) THEN RAISE EXCEPTION 'Minimum order is %', ten.online_min_order; END IF;
+
+  fee := CASE WHEN p_type = 'delivery' THEN COALESCE(ten.online_delivery_fee,0) ELSE 0 END;
+  tx  := CASE WHEN COALESCE(ten.vat_enabled,false) AND NOT COALESCE(ten.prices_include_vat,false)
+              THEN sub * COALESCE(ten.tax_rate,0) / 100 ELSE 0 END;
+  UPDATE orders SET subtotal = sub, service_charge = 0, tax = tx, delivery_fee = fee, total = sub + tx + fee, status = 'confirmed'
+   WHERE id = o_id;
+  RETURN jsonb_build_object('order_id', o_id, 'order_number', o_no, 'token', tok, 'total', sub + tx + fee);
+END $$;
+
+CREATE OR REPLACE FUNCTION get_online_order(p_token TEXT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE o orders; ten tenants;
+BEGIN
+  SELECT * INTO o FROM orders WHERE track_token = p_token LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT * INTO ten FROM tenants WHERE id = o.tenant_id;
+  RETURN jsonb_build_object(
+    'order_number', o.order_number, 'status', o.status, 'type', o.type, 'total', o.total, 'delivery_fee', COALESCE(o.delivery_fee,0),
+    'payment_pref', o.payment_pref, 'customer_name', o.customer_name, 'created_at', o.created_at,
+    'restaurant', ten.name, 'slug', ten.slug, 'currency', ten.currency, 'prep_min', COALESCE(ten.online_prep_min,30),
+    'restaurant_phone', ten.phone,
+    'accepted', EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.accepted_at IS NOT NULL),
+    'items', COALESCE((SELECT jsonb_agg(jsonb_build_object('name', oi.name, 'quantity', oi.quantity, 'price', oi.price) ORDER BY oi.created_at)
+                       FROM order_items oi WHERE oi.order_id = o.id), '[]'::jsonb));
+END $$;
+
+GRANT EXECUTE ON FUNCTION get_online_menu(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION place_online_order(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, JSONB, NUMERIC, NUMERIC, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION get_online_order(TEXT) TO anon, authenticated;

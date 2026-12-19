@@ -1,11 +1,13 @@
 // src/components/IncomingOrders.jsx
 // Cashier screen: new orders (from waiters and from the QR menu) wait here with a reminder tone.
-// Accept → they go to the Kitchen / Bar displays and order tickets.  Only used when Settings → Order acceptance = "Cashier accepts first".
+// Accept → they go to the Kitchen / Bar displays and order tickets.  Used when Settings → Order acceptance = "Cashier accepts first"
+// AND always for ONLINE orders (own siren tone, repeats until accepted, red LATE after the accept target — default 60 s).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useStore } from '../store/useStore'
 import toast from 'react-hot-toast'
 import { Bell } from 'lucide-react'
+import { ringOnlineOrder, unlockAlarm } from '../lib/alarm'
 
 let audioCtx = null
 function unlockAudio() {
@@ -29,7 +31,9 @@ function chime() {            // "ding-dong" ×2
 
 export default function IncomingOrders({ inline = false }) {
   const { tenant, staff } = useStore()
-  const enabled = tenant?.order_accept_mode === 'cashier' && ['owner', 'manager', 'cashier'].includes(staff?.role)
+  const enabled = (tenant?.order_accept_mode === 'cashier' || !!tenant?.online_enabled) && ['owner', 'manager', 'cashier'].includes(staff?.role)
+  const limit = Number(tenant?.online_accept_sec) || 60       // online accept target (seconds)
+  const [now, setNow] = useState(Date.now())
   const [rows, setRows]   = useState([])
   const [names, setNames] = useState({})
   const [open, setOpen]   = useState(false)
@@ -40,9 +44,10 @@ export default function IncomingOrders({ inline = false }) {
 
   async function load() {
     if (!tenant?.id || !navigator.onLine) return
-    const { data, error } = await supabase.from('order_items')
-      .select('id,name,quantity,notes,created_at,order_id,orders(id,order_number,waiter_id,notes,restaurant_tables(number))')
+    const q = cols => supabase.from('order_items').select(cols)
       .eq('tenant_id', tenant.id).is('accepted_at', null).neq('status', 'cancelled').order('created_at').limit(200)
+    let { data, error } = await q('id,name,quantity,notes,created_at,order_id,orders(id,order_number,waiter_id,notes,source,type,customer_name,customer_phone,delivery_address,customer_lat,customer_lng,payment_pref,pay_ref,delivery_fee,total,restaurant_tables(number))')
+    if (error) ({ data, error } = await q('id,name,quantity,notes,created_at,order_id,orders(id,order_number,waiter_id,notes,restaurant_tables(number))'))   // SQL patch 15 / 17 not run yet
     if (!error) setRows(data || [])
   }
 
@@ -52,9 +57,10 @@ export default function IncomingOrders({ inline = false }) {
     load()
     const ch = supabase.channel('incoming-' + tenant.id)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'order_items', filter: `tenant_id=eq.${tenant.id}` }, () => load())
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'orders', filter: `tenant_id=eq.${tenant.id}` }, () => load())   // totals of online orders arrive a moment later
       .subscribe()
     const iv = setInterval(load, 8000)
-    const unlock = () => { setSoundOk(unlockAudio()) }
+    const unlock = () => { unlockAlarm(); setSoundOk(unlockAudio()) }
     window.addEventListener('pointerdown', unlock)
     return () => { supabase.removeChannel(ch); clearInterval(iv); window.removeEventListener('pointerdown', unlock) }
   }, [enabled, tenant?.id])
@@ -64,29 +70,54 @@ export default function IncomingOrders({ inline = false }) {
     for (const r of rows) {
       const o = r.orders || {}
       const k = r.order_id
+      const online = o.source === 'online'
       g[k] = g[k] || {
-        id: k, order_no: o.order_number, table: o.restaurant_tables?.number,
-        by: o.waiter_id ? `Waiter: ${names[o.waiter_id] || '—'}` : '📱 Customer (QR menu)',
-        guest: (o.notes || '').replace(/^Guest:\s*/, ''), time: r.created_at, items: [],
+        id: k, order_no: o.order_number, table: o.restaurant_tables?.number, online,
+        by: online ? '🛍 ONLINE order' : o.waiter_id ? `Waiter: ${names[o.waiter_id] || '—'}` : '📱 Customer (QR menu)',
+        guest: online ? '' : (o.notes || '').replace(/^Guest:\s*/, ''), time: r.created_at, items: [],
+        type: o.type, cname: o.customer_name, phone: o.customer_phone, address: o.delivery_address,
+        lat: o.customer_lat, lng: o.customer_lng, pay: o.payment_pref, ref: o.pay_ref, fee: Number(o.delivery_fee || 0), total: Number(o.total || 0),
       }
       g[k].items.push(r)
     }
     return Object.values(g)
   }, [rows, names])
 
-  // reminder tone: immediately on a new order, then every 8 s until everything is handled
+  const hasOnline = groups.some(g => g.online)
+  useEffect(() => {
+    if (!enabled || !hasOnline) return
+    const iv = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(iv)
+  }, [enabled, hasOnline])
+
+  // reminder tone: normal orders → bell every 8 s (can be muted); ONLINE orders → siren every 5 s (never muted), faster + higher once LATE
   useEffect(() => {
     if (!enabled) return
     const n = groups.length
-    if (n > prevCount.current) { setOpen(true); if (Date.now() > muted) setSoundOk(chime() || soundOk) }
+    const hadNew = n > prevCount.current
+    if (hadNew) setOpen(true)
     prevCount.current = n
     if (n === 0) return
-    const iv = setInterval(() => { if (Date.now() > muted) chime() }, 8000)
+    const onl = groups.filter(g => g.online)
+    const ivs = []
+    if (n - onl.length > 0) {
+      if (hadNew && Date.now() > muted) setSoundOk(chime() || soundOk)
+      ivs.push(setInterval(() => { if (Date.now() > muted) chime() }, 8000))
+    }
+    if (onl.length > 0) {
+      const ring = () => {
+        const late = onl.some(g => Date.now() - new Date(g.time).getTime() > limit * 1000)
+        if (!ringOnlineOrder(late)) setSoundOk(false)
+      }
+      ring()
+      ivs.push(setInterval(ring, 5000))
+    }
     const title = document.title
     let flip = false
-    const tv = setInterval(() => { flip = !flip; document.title = flip ? `🔔 (${n}) New order!` : title }, 1000)
-    return () => { clearInterval(iv); clearInterval(tv); document.title = title }
-  }, [groups.length, enabled, muted])
+    const label = onl.length ? `🛍 (${onl.length}) ONLINE order!` : `🔔 (${n}) New order!`
+    const tv = setInterval(() => { flip = !flip; document.title = flip ? label : title }, 1000)
+    return () => { ivs.forEach(clearInterval); clearInterval(tv); document.title = title }
+  }, [groups.length, enabled, muted, limit])
 
   async function accept(list) {
     const ids = list.flatMap(g => g.items.map(i => i.id))
@@ -119,7 +150,7 @@ export default function IncomingOrders({ inline = false }) {
     <>
       {n > 0 && !open && (
         <div onClick={() => setOpen(true)} style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 900, background: '#c0392b', color: '#fff', padding: '10px 16px', textAlign: 'center', fontWeight: 700, cursor: 'pointer', animation: 'sbPulse 1.2s infinite' }}>
-          🔔 {n} new order{n > 1 ? 's' : ''} waiting for acceptance — tap to review
+          {hasOnline ? '🛍 ONLINE order waiting — accept now! ' : '🔔 '}{n} new order{n > 1 ? 's' : ''} waiting for acceptance — tap to review
         </div>
       )}
       {inline ? (
@@ -142,16 +173,34 @@ export default function IncomingOrders({ inline = false }) {
               {n > 1 && <button className="btn btn-primary" disabled={busy} onClick={() => accept(groups)}>✓ Accept all</button>}
               <button className="btn" onClick={() => setOpen(false)}>✕</button>
             </div>
-            {!soundOk && <div onClick={() => setSoundOk(unlockAudio())} style={{ background: '#4a3512', padding: '8px 12px', borderRadius: 10, fontSize: 13, marginBottom: 10, cursor: 'pointer' }}>🔇 Tap here once to switch the reminder tone on</div>}
-            {n > 0 && <button className="btn" style={{ marginBottom: 10 }} onClick={() => setMuted(Date.now() + 60000)}>🔕 Mute tone for 1 min</button>}
+            {!soundOk && <div onClick={() => { unlockAlarm(); setSoundOk(unlockAudio()) }} style={{ background: '#4a3512', padding: '8px 12px', borderRadius: 10, fontSize: 13, marginBottom: 10, cursor: 'pointer' }}>🔇 Tap here once to switch the reminder tone on</div>}
+            {n - groups.filter(g => g.online).length > 0 && <button className="btn" style={{ marginBottom: 10 }} onClick={() => setMuted(Date.now() + 60000)}>🔕 Mute bell for 1 min{hasOnline ? ' (online orders keep ringing)' : ''}</button>}
             {n === 0 && <div style={{ padding: '30px 0', textAlign: 'center', color: 'var(--t2,#9aa7bd)' }}>No orders waiting ✅</div>}
-            {groups.map(g => (
-              <div key={g.id} style={{ border: '1px solid var(--border,rgba(255,255,255,.1))', borderRadius: 14, padding: 12, marginBottom: 10, background: 'var(--s2,#151c28)' }}>
+            {groups.map(g => {
+              const el = g.online ? Math.max(0, Math.floor((now - new Date(g.time).getTime()) / 1000)) : 0
+              const late = g.online && el > limit
+              const mmss = x => `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`
+              const cur = !tenant?.currency || tenant.currency === 'LKR' ? 'Rs.' : tenant.currency
+              const payLabel = { cash: '💵 Cash', card_on_delivery: '💳 Card machine at the door', bank_transfer: '🏦 Bank transfer', qr_pay: '📲 QR pay' }[g.pay] || g.pay
+              const mapUrl = g.lat != null && g.lng != null ? `https://www.google.com/maps/search/?api=1&query=${g.lat},${g.lng}` : g.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(g.address)}` : null
+              return (
+              <div key={g.id} style={{ border: late ? '2px solid #ef4444' : g.online ? '2px solid #f59e0b' : '1px solid var(--border,rgba(255,255,255,.1))', borderRadius: 14, padding: 12, marginBottom: 10, background: 'var(--s2,#151c28)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                  <div style={{ fontWeight: 800 }}>{g.table ? `Table ${g.table}` : 'Order'} <span style={{ fontWeight: 500, color: 'var(--t2,#9aa7bd)' }}>{g.order_no}</span></div>
+                  <div style={{ fontWeight: 800 }}>{g.online ? (g.type === 'delivery' ? '🛵 Delivery' : '🏪 Pickup') : g.table ? `Table ${g.table}` : 'Order'} <span style={{ fontWeight: 500, color: 'var(--t2,#9aa7bd)' }}>{g.order_no}</span></div>
                   <div style={{ fontSize: 12, color: 'var(--t2,#9aa7bd)' }}>{new Date(g.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
                 </div>
                 <div style={{ fontSize: 12.5, color: 'var(--accent,#29b6f6)', margin: '2px 0 8px' }}>{g.by}{g.guest ? ` · ${g.guest}` : ''}</div>
+                {g.online && (
+                  <div style={{ background: late ? 'rgba(239,68,68,.15)' : 'rgba(245,158,11,.12)', borderRadius: 10, padding: '8px 10px', marginBottom: 8, fontSize: 13.5, lineHeight: 1.5 }}>
+                    <div style={{ fontWeight: 800, color: late ? '#ef4444' : '#f59e0b' }}>{late ? `🚨 LATE +${mmss(el - limit)}` : `⏱ ${mmss(el)} / ${mmss(limit)}`} — accept quickly</div>
+                    <div>👤 {g.cname || '—'} · 📞 {g.phone ? <a href={`tel:${g.phone}`} style={{ color: 'inherit', fontWeight: 700 }}>{g.phone}</a> : '—'}</div>
+                    {g.type === 'delivery' && g.address && <div>📍 {g.address}</div>}
+                    {mapUrl && g.type === 'delivery' && <a href={mapUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--accent,#29b6f6)', fontWeight: 700 }}>🗺 {g.lat != null ? 'Open customer location in Google Maps' : 'Search address in Google Maps'}</a>}
+                    <div>{payLabel}{g.ref ? ` · Ref: ${g.ref}` : ''}</div>
+                    {(g.pay === 'bank_transfer' || g.pay === 'qr_pay') && <div style={{ color: '#f59e0b' }}>⚠ Check the money has arrived before you accept.</div>}
+                    <div style={{ fontWeight: 800 }}>Total {cur} {g.total.toLocaleString(undefined, { maximumFractionDigits: 2 })}{g.fee > 0 ? ` (incl. delivery ${cur} ${g.fee.toLocaleString()})` : ''}</div>
+                  </div>
+                )}
                 {g.items.map(i => (
                   <div key={i.id} style={{ fontSize: 14.5, padding: '2px 0' }}>
                     <b>{i.quantity} ×</b> {i.name}
@@ -163,7 +212,8 @@ export default function IncomingOrders({ inline = false }) {
                   <button className="btn btn-primary" style={{ flex: 2 }} disabled={busy} onClick={() => accept([g])}>✓ Accept & send</button>
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
         </div>
       )}

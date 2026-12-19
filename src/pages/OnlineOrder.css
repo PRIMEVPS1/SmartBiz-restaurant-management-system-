@@ -68,3 +68,19 @@
 .oo-track-cancel { text-align: center; color: var(--red, #ef4444); padding: 20px 0; }
 .oo-track-note { color: var(--t2); font-size: 13px; text-align: center; margin: 16px 0 8px; }
 .oo-back { display: block; text-align: center; color: var(--accent); text-decoration: none; padding: 10px; }
+
+/* install as app, GPS location, bank / QR payment boxes */
+.oo-install { display: inline-flex; align-items: center; gap: 6px; border: 0; background: var(--accent); color: #00131f; font: inherit; font-weight: 800; font-size: 13px; padding: 8px 12px; border-radius: 20px; cursor: pointer; }
+.oo-ios { background: var(--s2); border: 1px dashed var(--border2); border-radius: 12px; padding: 8px 12px; font-size: 13px; color: var(--t2); margin-bottom: 10px; }
+.oo-geo-btn { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1.5px dashed var(--accent); background: transparent; color: var(--accent); font: inherit; font-weight: 700; padding: 11px 12px; border-radius: 14px; cursor: pointer; }
+.oo-geo-btn:disabled { opacity: .6; }
+.oo-geo-ok { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: rgba(22,163,74,.12); color: #16a34a; border-radius: 14px; padding: 10px 12px; font-weight: 700; }
+.oo-geo-ok button { border: 0; background: none; color: var(--t2); font: inherit; text-decoration: underline; cursor: pointer; }
+.oo-paybox { background: var(--s2); border: 1px solid var(--border2); border-radius: 16px; padding: 12px; margin: 10px 0; display: flex; flex-direction: column; gap: 8px; }
+.oo-paybox pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: inherit; background: var(--s1); border-radius: 10px; padding: 8px 10px; }
+.oo-paybox label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--t2); }
+.oo-paybox input { font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border2); background: var(--s1); color: var(--text); }
+.oo-paybox small { color: var(--t2); }
+.oo-qrimg { width: 220px; max-width: 100%; align-self: center; background: #fff; border-radius: 12px; padding: 8px; box-sizing: border-box; }
+.oo-waiting { background: rgba(245,158,11,.14); color: #f59e0b; border-radius: 14px; padding: 10px 12px; font-weight: 700; margin-bottom: 10px; }
+.oo-waiting a { color: inherit; text-decoration: underline; margin-left: 6px; }

@@ -18,12 +18,13 @@ export default function NewOrderAlarm() {
     async function check() {
       if (!navigator.onLine || stop) return
       const d0 = new Date(); d0.setHours(0, 0, 0, 0)
-      const { data, error } = await supabase.from('orders')
-        .select('id, order_number, waiter_id, status, restaurant_tables(number)')
+      const q = cols => supabase.from('orders').select(cols)
         .eq('tenant_id', tenant.id).gte('created_at', d0.toISOString()).neq('status', 'cancelled')
         .order('created_at', { ascending: false }).limit(100)
+      let { data, error } = await q('id, order_number, waiter_id, status, source, restaurant_tables(number)')
+      if (error) ({ data, error } = await q('id, order_number, waiter_id, status, restaurant_tables(number)'))   // SQL patch 15 not run yet
       if (error || stop) return
-      const list = data || []
+      const list = (data || []).filter(o => o.source !== 'online')   // online orders ring on the Incoming-orders panel (own tone)
       if (seen.current) {
         const fresh = list.filter(o => !seen.current.has(o.id) && o.waiter_id !== staff?.id)   // own orders don't ring
         if (fresh.length) {

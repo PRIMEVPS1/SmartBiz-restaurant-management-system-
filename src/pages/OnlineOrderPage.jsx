@@ -1,8 +1,8 @@
-// src/pages/OnlineOrderPage.jsx — public online ordering page (/order/<slug>): pickup or delivery, pay cash or card machine at the door (EN / සිං / த)
+// src/pages/OnlineOrderPage.jsx — public online ordering page (/order/<slug>): pickup or delivery, pay cash / card at the door / bank transfer / QR pay, share GPS location, installable as its own app (EN / සිං / த)
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { Search, Plus, Minus, ShoppingBag, X, Store, Truck, Banknote, CreditCard } from 'lucide-react'
+import { Search, Plus, Minus, ShoppingBag, X, Store, Truck, Banknote, CreditCard, MapPin, Landmark, QrCode, Download } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import LanguageSwitcher from '../components/LanguageSwitcher'
 import { useTr } from '../lib/tr'
@@ -26,6 +26,61 @@ export default function OnlineOrderPage() {
   const [placing, setPlacing] = useState(false)
   const [form, setForm] = useState(() => { try { return { name: '', phone: '', address: '', notes: '', pay: 'cash', ...JSON.parse(localStorage.getItem(KEY) || '{}') } } catch { return { name: '', phone: '', address: '', notes: '', pay: 'cash' } } })
   const lock = useRef(false)
+  const [geo, setGeo] = useState(null)                   // { lat, lng, acc }
+  const [geoBusy, setGeoBusy] = useState(false)
+  const [installEvt, setInstallEvt] = useState(null)
+  const [isStandalone] = useState(() => { try { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true } catch { return false } })
+  const isIOS = typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent || '')
+
+  // this page installs as its OWN small app (restaurant name, opens straight to this menu) — not the whole POS
+  useEffect(() => {
+    const onPrompt = e => { e.preventDefault(); setInstallEvt(e) }
+    window.addEventListener('beforeinstallprompt', onPrompt)
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt)
+  }, [])
+  useEffect(() => {
+    if (!shop) return
+    const old = Array.from(document.querySelectorAll('link[rel="manifest"]'))
+    let url = null, link = null
+    try {
+      const origin = window.location.origin
+      const mf = {
+        id: `${origin}/order/${slug}`, name: shop.name, short_name: String(shop.name || 'Order').slice(0, 12),
+        description: `Order online from ${shop.name}`, start_url: `${origin}/order/${slug}`, scope: `${origin}/order/`,
+        display: 'standalone', orientation: 'portrait', theme_color: '#0a0f16', background_color: '#0a0f16',
+        icons: [
+          { src: `${origin}/icons/icon-192.png`, sizes: '192x192', type: 'image/png' },
+          { src: `${origin}/icons/icon-512.png`, sizes: '512x512', type: 'image/png' },
+          { src: `${origin}/icons/icon-512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+      }
+      url = URL.createObjectURL(new Blob([JSON.stringify(mf)], { type: 'application/manifest+json' }))
+      old.forEach(l => l.remove())
+      link = document.createElement('link'); link.rel = 'manifest'; link.href = url; document.head.appendChild(link)
+    } catch { /* keep the default manifest */ }
+    const title = document.title
+    document.title = `${shop.name} · ${'Order online'}`
+    return () => {
+      document.title = title
+      try { if (link) link.remove(); if (url) URL.revokeObjectURL(url); old.forEach(l => document.head.appendChild(l)) } catch { /* ignore */ }
+    }
+  }, [shop, slug])
+
+  async function installApp() {
+    if (!installEvt) return
+    installEvt.prompt()
+    try { await installEvt.userChoice } catch { /* ignore */ }
+    setInstallEvt(null)
+  }
+
+  function getLocation() {
+    if (!navigator.geolocation) { toast.error(L('Location is not supported on this phone', 'මෙම දුරකථනයේ location සහාය නැත', 'இந்த தொலைபேசியில் இருப்பிடம் ஆதரிக்கப்படவில்லை')); return }
+    setGeoBusy(true)
+    navigator.geolocation.getCurrentPosition(
+      pos => { setGeo({ lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy || 0) }); setGeoBusy(false) },
+      () => { setGeoBusy(false); toast.error(L('Could not get your location. Allow location access and try again.', 'ඔබේ location ගත නොහැකි විය. Location අවසර දී නැවත උත්සාහ කරන්න.', 'இருப்பிடத்தைப் பெற முடியவில்லை. அனுமதி அளித்து மீண்டும் முயலவும்.')) },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 })
+  }
 
   useEffect(() => {
     (async () => {
@@ -59,6 +114,13 @@ export default function OnlineOrderPage() {
   const fee = shop && mode === 'delivery' ? Number(shop.delivery_fee || 0) : 0
   const total = sub + vat + fee
   const belowMin = shop && sub < Number(shop.min_order || 0)
+  const payOpts = shop ? [
+    { id: 'cash', Icon: Banknote, t: mode === 'delivery' ? L('Cash on delivery', 'Delivery එකේදී cash', 'டெலிவரியில் பணம்') : L('Cash at pickup', 'Pickup එකේදී cash', 'பிக்கப்பில் பணம்') },
+    ...(shop.card_ok ? [{ id: 'card_on_delivery', Icon: CreditCard, t: mode === 'delivery' ? L('Card on delivery', 'Delivery එකේදී card', 'டெலிவரியில் கார்டு') : L('Card at pickup', 'Pickup එකේදී card', 'பிக்கப்பில் கார்டு') }] : []),
+    ...(shop.bank_ok ? [{ id: 'bank_transfer', Icon: Landmark, t: L('Bank transfer', 'Bank transfer', 'வங்கி பரிமாற்றம்') }] : []),
+    ...(shop.qr_ok ? [{ id: 'qr_pay', Icon: QrCode, t: L('QR pay', 'QR pay', 'QR கட்டணம்') }] : []),
+  ] : []
+  const payId = payOpts.some(o => o.id === form.pay) ? form.pay : 'cash'
 
   async function place() {
     if (placing || lock.current) return
@@ -70,11 +132,13 @@ export default function OnlineOrderPage() {
     try {
       const { data, error } = await supabase.rpc('place_online_order', {
         p_slug: slug, p_name: form.name.trim(), p_phone: form.phone.trim(), p_type: mode,
-        p_address: mode === 'delivery' ? form.address.trim() : '', p_pay: form.pay, p_notes: form.notes.trim(),
+        p_address: mode === 'delivery' ? form.address.trim() : '', p_pay: payId, p_notes: form.notes.trim(),
         p_items: lines.map(l => ({ id: l.id, qty: l.qty })),
+        p_lat: mode === 'delivery' && geo ? geo.lat : null, p_lng: mode === 'delivery' && geo ? geo.lng : null,
+        p_pay_ref: (payId === 'bank_transfer' || payId === 'qr_pay') ? (form.payRef || '').trim() : null,
       })
       if (error || !data) throw error || new Error('failed')
-      try { localStorage.setItem(KEY, JSON.stringify({ name: form.name, phone: form.phone, address: form.address, pay: form.pay })) } catch { /* ignore */ }
+      try { localStorage.setItem(KEY, JSON.stringify({ name: form.name, phone: form.phone, address: form.address, pay: payId })) } catch { /* ignore */ }
       navigate(`/track/${data.token}`)
     } catch (e) {
       toast.error((e && e.message) || L('Order failed. Please try again.', 'ඇණවුම අසාර්ථකයි. නැවත උත්සාහ කරන්න.', 'ஆர்டர் தோல்வி. மீண்டும் முயலவும்.'))
@@ -98,10 +162,14 @@ export default function OnlineOrderPage() {
           {shop.logo_url ? <img src={shop.logo_url} alt="" /> : <span className="oo-logo">🍽️</span>}
           <div><b>{shop.name}</b><small>{L('Order online', 'ඔන්ලයින් ඇණවුම', 'ஆன்லைன் ஆர்டர்')}</small></div>
         </div>
-        <LanguageSwitcher className="light" />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {installEvt && !isStandalone && <button className="oo-install" onClick={installApp}><Download size={15} /> {L('Install app', 'App install', 'ஆப் நிறுவு')}</button>}
+          <LanguageSwitcher className="light" />
+        </div>
       </header>
 
       <div className="oo-body">
+        {isIOS && !isStandalone && <div className="oo-ios">📲 {L('Install: tap Share, then “Add to Home Screen”.', 'Install කරන්න: Share ඔබා “Add to Home Screen” තෝරන්න.', 'நிறுவ: Share அழுத்தி “Add to Home Screen” தேர்வு செய்யவும்.')}</div>}
         {shop.pickup && shop.delivery && (
           <div className="oo-mode">
             <button className={mode === 'takeaway' ? 'on' : ''} onClick={() => setMode('takeaway')}><Store size={18} /> {L('Pickup', 'Pickup', 'பிக்கப்')}</button>
@@ -169,13 +237,40 @@ export default function OnlineOrderPage() {
               <label>{L('Your name', 'ඔබේ නම', 'உங்கள் பெயர்')} *<input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} autoComplete="name" /></label>
               <label>{L('Phone', 'දුරකථන', 'தொலைபேசி')} *<input type="tel" inputMode="tel" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} autoComplete="tel" /></label>
               {mode === 'delivery' && <label>{L('Delivery address', 'Delivery ලිපිනය', 'டெலிவரி முகவரி')} *<textarea rows={2} value={form.address} onChange={e => setForm(f => ({ ...f, address: e.target.value }))} autoComplete="street-address" /></label>}
+              {mode === 'delivery' && (
+                <div className="oo-geo">
+                  {geo ? (
+                    <div className="oo-geo-ok">
+                      <span>✅ {L('Location added', 'Location එක එක් කළා', 'இருப்பிடம் சேர்க்கப்பட்டது')}{geo.acc ? ` (±${geo.acc} m)` : ''}</span>
+                      <button type="button" onClick={() => setGeo(null)}>{L('Remove', 'ඉවත් කරන්න', 'நீக்கு')}</button>
+                    </div>
+                  ) : (
+                    <button type="button" className="oo-geo-btn" onClick={getLocation} disabled={geoBusy}><MapPin size={18} /> {geoBusy ? L('Getting location...', 'Location ගනිමින්...', 'இருப்பிடம் பெறுகிறது...') : L('Share my location (helps the rider find you)', 'මගේ location එක දෙන්න (rider ට ලේසි වෙනවා)', 'என் இருப்பிடத்தைப் பகிர் (ரைடருக்கு உதவும்)')}</button>
+                  )}
+                </div>
+              )}
               <label>{L('Notes (optional)', 'සටහන් (අත්‍යවශ්‍ය නොවේ)', 'குறிப்புகள் (விருப்பம்)')}<textarea rows={2} value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} /></label>
             </div>
 
             <div className="oo-pay">
-              <button className={form.pay === 'cash' ? 'on' : ''} onClick={() => setForm(f => ({ ...f, pay: 'cash' }))}><Banknote size={20} /> {mode === 'delivery' ? L('Cash on delivery', 'Delivery එකේදී cash', 'டெலிவரியில் பணம்') : L('Cash at pickup', 'Pickup එකේදී cash', 'பிக்கப்பில் பணம்')}</button>
-              {shop.card_ok && <button className={form.pay === 'card_on_delivery' ? 'on' : ''} onClick={() => setForm(f => ({ ...f, pay: 'card_on_delivery' }))}><CreditCard size={20} /> {mode === 'delivery' ? L('Card on delivery', 'Delivery එකේදී card', 'டெலிவரியில் கார்டு') : L('Card at pickup', 'Pickup එකේදී card', 'பிக்கப்பில் கார்டு')}</button>}
+              {payOpts.map(o => <button key={o.id} className={payId === o.id ? 'on' : ''} onClick={() => setForm(f => ({ ...f, pay: o.id }))}><o.Icon size={20} /> {o.t}</button>)}
             </div>
+            {payId === 'bank_transfer' && (
+              <div className="oo-paybox">
+                <b>🏦 {L('Transfer the total to this account', 'මුළු මුදල මෙම ගිණුමට මාරු කරන්න', 'மொத்தத் தொகையை இந்தக் கணக்குக்கு மாற்றவும்')}</b>
+                <pre>{shop.bank_details || '—'}</pre>
+                <label>{L('Transfer reference / sender name (optional)', 'Transfer reference / යවපු නම (අත්‍යවශ්‍ය නොවේ)', 'பரிமாற்ற குறிப்பு / அனுப்பியவர் பெயர் (விருப்பம்)')}<input value={form.payRef || ''} onChange={e => setForm(f => ({ ...f, payRef: e.target.value }))} maxLength={60} /></label>
+                <small>{L('The restaurant confirms your payment before accepting the order.', 'ඔබේ ගෙවීම තහවුරු කළ පසු අවන්හල ඇණවුම භාර ගනී.', 'உங்கள் கட்டணத்தை உறுதிசெய்த பின் உணவகம் ஆர்டரை ஏற்கும்.')}</small>
+              </div>
+            )}
+            {payId === 'qr_pay' && (
+              <div className="oo-paybox">
+                <b>📲 {L('Scan with your banking app and pay the total', 'ඔබේ bank app එකෙන් scan කර මුළු මුදල ගෙවන්න', 'வங்கி ஆப் மூலம் ஸ்கேன் செய்து மொத்தத் தொகையைச் செலுத்தவும்')}</b>
+                {shop.pay_qr_url && <img src={shop.pay_qr_url} alt="QR" className="oo-qrimg" />}
+                <label>{L('Payment reference (optional)', 'Payment reference (අත්‍යවශ්‍ය නොවේ)', 'கட்டண குறிப்பு (விருப்பம்)')}<input value={form.payRef || ''} onChange={e => setForm(f => ({ ...f, payRef: e.target.value }))} maxLength={60} /></label>
+                <small>{L('The restaurant confirms your payment before accepting the order.', 'ඔබේ ගෙවීම තහවුරු කළ පසු අවන්හල ඇණවුම භාර ගනී.', 'உங்கள் கட்டணத்தை உறுதிசெய்த பின் உணவகம் ஆர்டரை ஏற்கும்.')}</small>
+              </div>
+            )}
 
             <div className="oo-sum">
               <div><span>{L('Subtotal', 'උප එකතුව', 'துணைத் தொகை')}</span><span>{money(sub)}</span></div>

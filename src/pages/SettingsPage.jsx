@@ -41,6 +41,7 @@ const BLANK = {
   business_type: 'restaurant', display_currencies: [], extra_levies: [],
   online_enabled: false, online_pickup: true, online_delivery: true, online_card_ok: true,
   online_delivery_fee: 0, online_min_order: 0, online_prep_min: 30,
+  online_bank_ok: false, online_qr_ok: false, online_bank_details: '', online_accept_sec: 60,
 }
 const fromTenant = tn => ({
   ...BLANK,
@@ -55,6 +56,7 @@ const fromTenant = tn => ({
   business_type: tn.business_type || 'restaurant',
   online_enabled: !!tn.online_enabled, online_pickup: tn.online_pickup !== false, online_delivery: tn.online_delivery !== false, online_card_ok: tn.online_card_ok !== false,
   online_delivery_fee: tn.online_delivery_fee ?? 0, online_min_order: tn.online_min_order ?? 0, online_prep_min: tn.online_prep_min ?? 30,
+  online_bank_ok: !!tn.online_bank_ok, online_qr_ok: !!tn.online_qr_ok, online_bank_details: tn.online_bank_details || '', online_accept_sec: tn.online_accept_sec ?? 60,
   display_currencies: Array.isArray(tn.display_currencies) ? tn.display_currencies.map(c => ({ code: c.code, rate: c.rate })) : [],
   extra_levies: Array.isArray(tn.extra_levies) ? tn.extra_levies.map(l => ({ name: l.name, rate: l.rate, compound: l.compound !== false })) : [],
 })
@@ -119,13 +121,14 @@ export default function SettingsPage() {
         corkage_fee: Number(form.corkage_fee || 0), receipt_width: Number(form.receipt_width),
         kds_warn_min: Number(form.kds_warn_min) || 10, kds_urgent_min: Number(form.kds_urgent_min) || 20,
         online_delivery_fee: Number(form.online_delivery_fee) || 0, online_min_order: Number(form.online_min_order) || 0, online_prep_min: Number(form.online_prep_min) || 30,
+        online_bank_ok: !!form.online_bank_ok, online_qr_ok: !!form.online_qr_ok, online_accept_sec: Math.min(600, Math.max(15, Number(form.online_accept_sec) || 60)),
         display_currencies: cleanCur, extra_levies: cleanLev,
       }
       if (JSON.stringify(cleanCur) !== JSON.stringify(fromTenant(tenant).display_currencies.map(c => ({ code: c.code, rate: Number(c.rate) || 0 })))) payload.currencies_updated_at = new Date().toISOString()
       // columns that do not exist yet (SQL patch not run) are dropped one by one so the rest still saves
       const dropped = []
       let data = null, error = null
-      for (let i = 0; i < 14; i++) {
+      for (let i = 0; i < 24; i++) {
         ;({ data, error } = await supabase.from('tenants').update(payload).eq('id', tenant.id).select().single())
         const m = error && (/'([a-z_0-9]+)' column/i.exec(error.message || '') || /column "?([a-z_0-9]+)"? of relation/i.exec(error.message || ''))
         if (m && m[1] in payload) { dropped.push(m[1]); delete payload[m[1]]; continue }
@@ -438,7 +441,21 @@ export default function SettingsPage() {
                         label={L('Delivery', 'Delivery (ගෙදරටම)', 'டெலிவரி')} />
                 <Switch checked={form.online_card_ok} onChange={v => set('online_card_ok', v)} disabled={dis}
                         label={L('Card machine at pickup / delivery', 'Pickup / Delivery වලදී card machine එකෙන් ගෙවීම', 'பிக்கப் / டெலிவரியில் கார்டு இயந்திரம்')} />
+                <Switch checked={form.online_bank_ok} onChange={v => set('online_bank_ok', v)} disabled={dis}
+                        label={L('Bank transfer', 'Bank transfer (බැංකු මාරු කිරීම)', 'வங்கி பரிமாற்றம்')} />
+                {form.online_bank_ok && (
+                  <Field label={L('Bank details shown to customers', 'ගනුදෙනුකරුවන්ට පෙන්වන bank විස්තර', 'வாடிக்கையாளர்களுக்குக் காட்டப்படும் வங்கி விவரங்கள்')}
+                         hint={L('Bank, branch, account name and number.', 'Bank, branch, ගිණුම් නම සහ අංකය.', 'வங்கி, கிளை, கணக்கு பெயர் மற்றும் எண்.')}>
+                    <textarea className="mn-input" rows={4} value={form.online_bank_details} onChange={e => set('online_bank_details', e.target.value)} disabled={dis} />
+                  </Field>
+                )}
+                <Switch checked={form.online_qr_ok} onChange={v => set('online_qr_ok', v)} disabled={dis}
+                        label={L('QR pay (uses the Payment QR image from the Payments tab)', 'QR pay (Payments tab එකේ Payment QR image එක භාවිතා කරයි)', 'QR கட்டணம் (Payments tab-இல் உள்ள QR படம்)')} />
+                {form.online_qr_ok && !form.pay_qr_url && <div className="st-hint">⚠ {L('Upload your Payment QR image first, otherwise QR pay will not show.', 'මුලින් Payment QR image එක upload කරන්න, නැත්නම් QR pay පෙනෙන්නේ නෑ.', 'முதலில் Payment QR படத்தை பதிவேற்றவும்; இல்லையெனில் QR கட்டணம் தெரியாது.')}</div>}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+                  <Field label={L('Accept target (seconds)', 'Accept කළ යුතු කාලය (තත්පර)', 'ஏற்க வேண்டிய நேரம் (வினாடி)')} hint={L('Alarm turns red LATE after this.', 'මෙයට පසු alarm එක රතු LATE වේ.', 'இதன் பின் அலாரம் சிவப்பு LATE ஆகும்.')}>
+                    <input className="mn-input" type="number" min="15" max="600" value={form.online_accept_sec} onChange={e => set('online_accept_sec', e.target.value)} disabled={dis} />
+                  </Field>
                   <Field label={L('Delivery fee', 'Delivery ගාස්තුව', 'டெலிவரி கட்டணம்')}>
                     <input className="mn-input" type="number" min="0" value={form.online_delivery_fee} onChange={e => set('online_delivery_fee', e.target.value)} disabled={dis} />
                   </Field>
@@ -457,7 +474,7 @@ export default function SettingsPage() {
                     <a className="btn btn-ghost" href={`/order/${form.slug}`} target="_blank" rel="noreferrer"><ExternalLink size={16} /> {L('Open', 'විවෘත කරන්න', 'திற')}</a>
                   </div>
                 </Field>
-                <div className="st-hint">💳 {L('Customers choose cash or card machine at the door. Online card payment (PayHere etc.) can be added later with a payment gateway account.', 'ගනුදෙනුකරුවන්ට cash හෝ ගෙදර/ගබඩාවේදී card machine එකෙන් ගෙවන්න පුළුවන්. ඔන්ලයින් card ගෙවීම (PayHere ආදිය) පසුව payment gateway ගිණුමක් එක්ක එක් කළ හැක.', 'வாடிக்கையாளர்கள் பணம் அல்லது வாசலில் கார்டு இயந்திரம் மூலம் செலுத்தலாம். ஆன்லைன் கார்டு கட்டணம் (PayHere போன்றவை) பின்னர் payment gateway கணக்குடன் சேர்க்கலாம்.')}</div>
+                <div className="st-hint">💳 {L('Customers can pay cash, card machine at the door, bank transfer or QR pay (you check the payment before accepting). Automatic online card payment (PayHere etc.) needs a payment gateway account — later. Online orders always wait for your Accept (own alarm tone).', 'ගනුදෙනුකරුවන්ට cash, දොරකඩදී card machine, bank transfer හෝ QR pay කළ හැක (Accept කරන්න කලින් ගෙවීම ඔබ පරීක්ෂා කරන්න). ස්වයංක්‍රීය ඔන්ලයින් card ගෙවීමට (PayHere ආදිය) payment gateway ගිණුමක් ඕන — පසුව. ඔන්ලයින් ඇණවුම් සැමවිටම ඔබේ Accept එක බලා සිටී (වෙනම alarm tone එකක්).', 'வாடிக்கையாளர்கள் பணம், வாசலில் கார்டு, வங்கி பரிமாற்றம் அல்லது QR மூலம் செலுத்தலாம் (ஏற்கும் முன் நீங்கள் சரிபார்க்கவும்). தானியங்கி ஆன்லைன் கார்டு கட்டணத்துக்கு payment gateway கணக்கு தேவை — பின்னர். ஆன்லைன் ஆர்டர்கள் எப்போதும் உங்கள் Accept-க்காகக் காத்திருக்கும் (தனி அலாரம்).')}</div>
               </div>
             </div>
           )}
