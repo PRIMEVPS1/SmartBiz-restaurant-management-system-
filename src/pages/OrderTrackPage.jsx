@@ -1,11 +1,13 @@
 // src/pages/OrderTrackPage.jsx — public order tracking (/track/<token>): Received → Preparing → Ready → Completed
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { CheckCircle2, ChefHat, PackageCheck, ClipboardCheck, X, Star } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { supabase } from '../lib/supabase'
 import LanguageSwitcher from '../components/LanguageSwitcher'
 import { useTr } from '../lib/tr'
+import { ringDoorbell, isAlarmReady, unlockAlarm } from '../lib/alarm'
+import SoftwareFeedback from '../components/SoftwareFeedback'
 import './OnlineOrder.css'
 
 export default function OrderTrackPage() {
@@ -15,6 +17,26 @@ export default function OrderTrackPage() {
   const [stars, setStars] = useState(0)
   const [comment, setComment] = useState('')
   const [sending, setSending] = useState(false)
+  const [soundReady, setSoundReady] = useState(isAlarmReady())
+  const [sim, setSim] = useState(false)                         // test mode: pretend the order is completed
+  const [lastPayload, setLastPayload] = useState(null)
+  const prevDS = useRef(undefined)
+  // test mode is switched on with  ?sbtest=1  (off with ?sbtest=0) — invisible to normal customers
+  const [test] = useState(() => {
+    try {
+      const v = new URLSearchParams(window.location.search).get('sbtest')
+      if (v === '1') localStorage.setItem('sb_test', '1'); if (v === '0') localStorage.removeItem('sb_test')
+      return localStorage.getItem('sb_test') === '1'
+    } catch { return false }
+  })
+  useEffect(() => { document.body.classList.add('sb-no-report'); return () => document.body.classList.remove('sb-no-report') }, [])
+
+  // doorbell when the rider taps "I'm at the door"
+  useEffect(() => {
+    const ds = o ? o.delivery_status : undefined
+    if (ds === 'arrived' && prevDS.current !== 'arrived') setSoundReady(ringDoorbell())
+    prevDS.current = ds
+  }, [o && o.delivery_status])
 
   useEffect(() => {
     let stop = false
@@ -33,8 +55,11 @@ export default function OrderTrackPage() {
   if (o === null) return <div className="oo-center"><div style={{ fontSize: 42 }}>😕</div><h2>{L('Order not found', 'ඇණවුම හමු නොවීය', 'ஆர்டர் கிடைக்கவில்லை')}</h2></div>
 
   const money = n => `${o.currency === 'LKR' ? 'Rs.' : o.currency} ${Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
-  const stage = o.status === 'cancelled' ? -1 : o.delivery_status === 'delivered' ? 3 : o.delivery_status === 'picked' ? 2 : ['pending', 'confirmed'].includes(o.status) ? 0 : o.status === 'preparing' ? 1 : o.status === 'ready' ? 2 : 3
+  const realStage = o.status === 'cancelled' ? -1 : o.delivery_status === 'delivered' ? 3 : (o.delivery_status === 'picked' || o.delivery_status === 'arrived') ? 2 : ['pending', 'confirmed'].includes(o.status) ? 0 : o.status === 'preparing' ? 1 : o.status === 'ready' ? 2 : 3
+  const stage = test && sim ? 3 : realStage
   const delivery = o.type === 'delivery'
+  const arrived = o.delivery_status === 'arrived' && stage < 3
+  const reviewDone = !!o.review_stars || o.review_enabled === false
   const canReview = stage >= 3 && !o.review_stars
   async function sendReview() {
     if (!stars || sending) return
@@ -52,7 +77,7 @@ export default function OrderTrackPage() {
   const steps = [
     { Icon: ClipboardCheck, t: waiting ? L('Order sent', 'ඇණවුම යැවුවා', 'ஆர்டர் அனுப்பப்பட்டது') : L('Order accepted', 'ඇණවුම භාර ගත්තා', 'ஆர்டர் ஏற்கப்பட்டது') },
     { Icon: ChefHat,        t: L('Preparing', 'සූදානම් කරමින්', 'தயாராகிறது') },
-    { Icon: PackageCheck,   t: delivery ? (o.delivery_status === 'picked' ? L('On the way 🛵', 'එනවා 🛵', 'வழியில் 🛵') : L('Ready — on the way soon', 'සූදානම් — ඉක්මනින් එනවා', 'தயார் — விரைவில் வரும்')) : L('Ready for pickup', 'රැගෙන යන්න සූදානම්', 'பிக்கப்புக்குத் தயார்') },
+    { Icon: PackageCheck,   t: delivery ? (o.delivery_status === 'arrived' ? L('Your rider is at the door 🔔', 'Rider දොර ගාව 🔔', 'ரைடர் வாசலில் 🔔') : o.delivery_status === 'picked' ? L('On the way 🛵', 'එනවා 🛵', 'வழியில் 🛵') : L('Ready — on the way soon', 'සූදානම් — ඉක්මනින් එනවා', 'தயார் — விரைவில் வரும்')) : L('Ready for pickup', 'රැගෙන යන්න සූදානම්', 'பிக்கப்புக்குத் தயார்') },
     { Icon: CheckCircle2,   t: L('Completed', 'අවසන්', 'முடிந்தது') },
   ]
 
@@ -68,6 +93,23 @@ export default function OrderTrackPage() {
         ) : (
           <>
             <h2 className="oo-track-h">{stage >= 3 ? L('Thank you! Enjoy your meal 🎉', 'ස්තූතියි! රසවිඳින්න 🎉', 'நன்றி! சுவைத்து மகிழுங்கள் 🎉') : `${L('Hi', 'ආයුබෝවන්', 'வணக்கம்')} ${o.customer_name || ''}`}</h2>
+            {test && (
+              <div className="oo-test">
+                <b>🧪 TEST MODE</b> — {L('feedback is saved as test data and the Google link is hidden.', 'feedback test data ලෙස සේව් වේ, Google link එක hide වේ.', 'கருத்து test தரவாக சேமிக்கப்படும்; Google இணைப்பு மறைக்கப்படும்.')}
+                <div className="oo-test-btns">
+                  <button onClick={() => setSim(v => !v)}>{sim ? '↩ Real status' : '▶ Simulate: order completed'}</button>
+                  <button onClick={async () => { try { await supabase.rpc('reset_test_software_feedback', { p_token: token }); const { data } = await supabase.rpc('get_online_order', { p_token: token }); if (data) setO(data); setLastPayload(null); toast.success('Test feedback reset') } catch (e) { toast.error((e && e.message) || 'Failed') } }}>🗑 Reset test feedback</button>
+                  <button onClick={() => { try { localStorage.removeItem('sb_test') } catch { /* ignore */ } window.location.search = '' }}>✖ Exit</button>
+                </div>
+                {lastPayload && <pre>{JSON.stringify(lastPayload, null, 2)}</pre>}
+              </div>
+            )}
+            {arrived && (
+              <div className="oo-arrived">
+                🔔 {L('Your rider is at your door!', 'ඔබේ rider දොර ගාව!', 'உங்கள் ரைடர் வாசலில் இருக்கிறார்!')}
+                {!soundReady && <button onClick={() => { unlockAlarm(); setSoundReady(ringDoorbell()) }}>🔊 {L('Tap to hear the doorbell', 'doorbell සද්දය අහන්න ඔබන්න', 'கதவு மணியைக் கேட்க தட்டவும்')}</button>}
+              </div>
+            )}
             {waiting && <div className="oo-waiting">⏳ {L('Waiting for the restaurant to accept your order…', 'අවන්හල ඔබේ ඇණවුම භාර ගන්නකම් රැඳී සිටී…', 'உணவகம் உங்கள் ஆர்டரை ஏற்கக் காத்திருக்கிறது…')}{o.restaurant_phone ? <> <a href={`tel:${o.restaurant_phone}`}>📞 {o.restaurant_phone}</a></> : null}</div>}
             {stage < 3 && <p className="oo-track-sub">{L('Estimated time', 'ඇස්තමේන්තු කාලය', 'மதிப்பிடப்பட்ட நேரம்')}: ~{o.prep_min} {L('min', 'මිනි.', 'நிமி.')}</p>}
             <ol className="oo-steps">
@@ -105,6 +147,7 @@ export default function OrderTrackPage() {
             {o.google_review_url && <a className="oo-google" href={o.google_review_url} target="_blank" rel="noreferrer">⭐ {L('Also leave a Google review', 'Google review එකක්ත් දාන්න', 'Google மதிப்புரையும் இடுங்கள்')}</a>}
           </div>
         )}
+        {stage >= 3 && o.sf_enabled !== false && (reviewDone || test) && <SoftwareFeedback key={test ? 't' : 'r'} order={o} token={token} test={test} onPayload={setLastPayload} />}
         {o.slug && <Link className="oo-back" to={`/order/${o.slug}`}>← {L('Back to menu', 'Menu එකට ආපසු', 'மெனுவுக்குத் திரும்பு')}</Link>}
       </div>
     </div>

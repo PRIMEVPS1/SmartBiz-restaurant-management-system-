@@ -7,7 +7,7 @@ import { supabase } from '../lib/supabase'
 import { useStore } from '../store/useStore'
 import toast from 'react-hot-toast'
 import { Bell } from 'lucide-react'
-import { ringOnlineOrder, unlockAlarm } from '../lib/alarm'
+import { ringOnlineOrder, unlockAlarm, deviceAlarmOff, setDeviceAlarmOff } from '../lib/alarm'
 
 let audioCtx = null
 function unlockAudio() {
@@ -37,6 +37,7 @@ export default function IncomingOrders({ inline = false }) {
   const [rows, setRows]   = useState([])
   const [names, setNames] = useState({})
   const [open, setOpen]   = useState(false)
+  const [devOff, setDevOff] = useState(deviceAlarmOff())     // this device does not ring
   const [muted, setMuted] = useState(0)          // timestamp until which the tone is muted
   const [soundOk, setSoundOk] = useState(true)
   const [busy, setBusy]   = useState(false)
@@ -174,6 +175,7 @@ export default function IncomingOrders({ inline = false }) {
               <button className="btn" onClick={() => setOpen(false)}>✕</button>
             </div>
             {!soundOk && <div onClick={() => { unlockAlarm(); setSoundOk(unlockAudio()) }} style={{ background: '#4a3512', padding: '8px 12px', borderRadius: 10, fontSize: 13, marginBottom: 10, cursor: 'pointer' }}>🔇 Tap here once to switch the reminder tone on</div>}
+            <button className="btn btn-ghost" style={{ marginBottom: 10, marginRight: 8 }} onClick={() => { setDeviceAlarmOff(!devOff); setDevOff(!devOff) }}>{devOff ? '🔇 Alarm OFF on this device — tap to turn on' : '🔔 Alarm ON on this device'}</button>
             {n - groups.filter(g => g.online).length > 0 && <button className="btn" style={{ marginBottom: 10 }} onClick={() => setMuted(Date.now() + 60000)}>🔕 Mute bell for 1 min{hasOnline ? ' (online orders keep ringing)' : ''}</button>}
             {n === 0 && <div style={{ padding: '30px 0', textAlign: 'center', color: 'var(--t2,#9aa7bd)' }}>No orders waiting ✅</div>}
             {groups.map(g => {

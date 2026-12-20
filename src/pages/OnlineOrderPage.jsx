@@ -1,6 +1,6 @@
 // src/pages/OnlineOrderPage.jsx — public online ordering page (/order/<slug>): pickup or delivery, pay cash / card at the door / bank transfer / QR pay, share GPS location, installable as its own app (EN / සිං / த)
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { Search, Plus, Minus, ShoppingBag, X, Store, Truck, Banknote, CreditCard, MapPin, Landmark, QrCode, Download } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -27,6 +27,31 @@ export default function OnlineOrderPage() {
   const [form, setForm] = useState(() => { try { return { name: '', phone: '', address: '', notes: '', pay: 'cash', ...JSON.parse(localStorage.getItem(KEY) || '{}') } } catch { return { name: '', phone: '', address: '', notes: '', pay: 'cash' } } })
   const lock = useRef(false)
   const [geo, setGeo] = useState(null)                   // { lat, lng, acc }
+  const [mine, setMine] = useState(null)                 // my running order (so the customer can come back to it)
+  const [fo, setFo] = useState({ no: '', phone: '' })
+  useEffect(() => { document.body.classList.add('sb-no-report'); return () => document.body.classList.remove('sb-no-report') }, [])
+  useEffect(() => {
+    // the customer left the tracking page → show their running order again
+    let stop = false
+    ;(async () => {
+      try {
+        const last = JSON.parse(localStorage.getItem('sb_last_' + slug) || 'null')
+        if (!last || !last.token || Date.now() - last.at > 24 * 3600 * 1000) return
+        const { data } = await supabase.rpc('get_online_order', { p_token: last.token })
+        if (stop || !data) return
+        const finished = data.status === 'cancelled' || data.delivery_status === 'delivered' || ['served', 'completed', 'paid'].includes(data.status)
+        if (!finished) setMine({ token: last.token, no: data.order_number })
+      } catch { /* ignore */ }
+    })()
+    return () => { stop = true }
+  }, [slug])
+  async function findOrder() {
+    try {
+      const { data } = await supabase.rpc('find_online_order', { p_slug: slug, p_phone: fo.phone, p_number: fo.no })
+      if (!data) { toast.error(L('No order found with those details', 'ඒ විස්තර වලට ඇණවුමක් හමු නොවීය', 'அந்த விவரங்களுக்கு ஆர்டர் இல்லை')); return }
+      navigate(`/track/${data}`)
+    } catch { toast.error('Failed') }
+  }
   const [geoBusy, setGeoBusy] = useState(false)
   const [installEvt, setInstallEvt] = useState(null)
   const [isStandalone] = useState(() => { try { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true } catch { return false } })
@@ -127,6 +152,7 @@ export default function OnlineOrderPage() {
     if (form.name.trim().length < 2) { toast.error(L('Please enter your name', 'ඔබේ නම ඇතුළත් කරන්න', 'உங்கள் பெயரை உள்ளிடவும்')); return }
     if (form.phone.replace(/[^0-9+]/g, '').length < 7) { toast.error(L('Please enter a phone number', 'දුරකථන අංකයක් ඇතුළත් කරන්න', 'தொலைபேசி எண்ணை உள்ளிடவும்')); return }
     if (mode === 'delivery' && form.address.trim().length < 5) { toast.error(L('Please enter the delivery address', 'Delivery ලිපිනය ඇතුළත් කරන්න', 'டெலிவரி முகவரியை உள்ளிடவும்')); return }
+    if (mode === 'delivery' && shop.require_location !== false && !geo) { toast.error(L('Please tap “Share my location” so the rider can find you', 'rider ට ඔබව හොයාගන්න “මගේ location එක දෙන්න” ඔබන්න', 'ரைடர் உங்களைக் கண்டுபிடிக்க “என் இருப்பிடத்தைப் பகிர்” அழுத்தவும்')); return }
     if (belowMin) { toast.error(`${L('Minimum order is', 'අවම ඇණවුම', 'குறைந்தபட்ச ஆர்டர்')} ${money(shop.min_order)}`); return }
     lock.current = true; setPlacing(true)
     try {
@@ -139,6 +165,7 @@ export default function OnlineOrderPage() {
       })
       if (error || !data) throw error || new Error('failed')
       try { localStorage.setItem(KEY, JSON.stringify({ name: form.name, phone: form.phone, address: form.address, pay: payId })) } catch { /* ignore */ }
+      try { localStorage.setItem('sb_last_' + slug, JSON.stringify({ token: data.token, no: data.order_number, at: Date.now() })) } catch { /* ignore */ }
       navigate(`/track/${data.token}`)
     } catch (e) {
       toast.error((e && e.message) || L('Order failed. Please try again.', 'ඇණවුම අසාර්ථකයි. නැවත උත්සාහ කරන්න.', 'ஆர்டர் தோல்வி. மீண்டும் முயலவும்.'))
@@ -169,6 +196,15 @@ export default function OnlineOrderPage() {
       </header>
 
       <div className="oo-body">
+        {mine && <Link className="oo-mine" to={`/track/${mine.token}`}>🛵 {L('Your order', 'ඔබේ ඇණවුම', 'உங்கள் ஆர்டர்')} {mine.no} — {L('tap to track', 'බලන්න ඔබන්න', 'கண்காணிக்க தட்டவும்')}</Link>}
+        <details className="oo-find">
+          <summary>{L('Lost your order link? Find my order', 'Order link එක නැතිවුණාද? මගේ ඇණවුම හොයන්න', 'ஆர்டர் இணைப்பு தொலைந்ததா? என் ஆர்டரைத் தேடு')}</summary>
+          <div className="oo-find-row">
+            <input placeholder={L('Order no. (e.g. 1015)', 'Order අංකය (උදා 1015)', 'ஆர்டர் எண் (எ.கா. 1015)')} value={fo.no} onChange={e => setFo(f => ({ ...f, no: e.target.value }))} />
+            <input placeholder={L('Phone used for the order', 'Order එකට දුන් දුරකථනය', 'ஆர்டருக்கு கொடுத்த தொலைபேசி')} inputMode="tel" value={fo.phone} onChange={e => setFo(f => ({ ...f, phone: e.target.value }))} />
+            <button onClick={findOrder}>{L('Find', 'හොයන්න', 'தேடு')}</button>
+          </div>
+        </details>
         {isIOS && !isStandalone && <div className="oo-ios">📲 {L('Install: tap Share, then “Add to Home Screen”.', 'Install කරන්න: Share ඔබා “Add to Home Screen” තෝරන්න.', 'நிறுவ: Share அழுத்தி “Add to Home Screen” தேர்வு செய்யவும்.')}</div>}
         {shop.pickup && shop.delivery && (
           <div className="oo-mode">
@@ -247,6 +283,7 @@ export default function OnlineOrderPage() {
                   ) : (
                     <button type="button" className="oo-geo-btn" onClick={getLocation} disabled={geoBusy}><MapPin size={18} /> {geoBusy ? L('Getting location...', 'Location ගනිමින්...', 'இருப்பிடம் பெறுகிறது...') : L('Share my location (helps the rider find you)', 'මගේ location එක දෙන්න (rider ට ලේසි වෙනවා)', 'என் இருப்பிடத்தைப் பகிர் (ரைடருக்கு உதவும்)')}</button>
                   )}
+                  {geo && geo.acc > 150 && <div className="oo-geo-warn">⚠ {L('Location is rough', 'Location එක නිවැරදි නැහැ', 'இருப்பிடம் துல்லியமாக இல்லை')} (±{geo.acc} m) <button type="button" onClick={getLocation}>{L('Try again outside', 'එළියට ගිහින් නැවත', 'வெளியே சென்று மீண்டும்')}</button></div>}
                   {!geo && <small className="oo-geo-note">{L('Please share your location — without it the rider only has your written address.', 'කරුණාකර location එක දෙන්න — නැත්නම් rider ට තියෙන්නේ ලියපු ලිපිනය විතරයි.', 'இருப்பிடத்தைப் பகிரவும் — இல்லையெனில் ரைடரிடம் எழுதிய முகவரி மட்டுமே இருக்கும்.')}</small>}
                 </div>
               )}

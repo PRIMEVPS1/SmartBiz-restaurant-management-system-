@@ -11,7 +11,7 @@ const COLS = 'id,order_number,status,type,created_at,customer_name,customer_phon
 
 export default function OnlineOrdersPage() {
   const { L } = useTr()
-  const { tenant } = useStore()
+  const { tenant, staff } = useStore()
   const [orders, setOrders] = useState([])
   const [riders, setRiders] = useState([])
   const [tab, setTab] = useState('active')
@@ -19,6 +19,7 @@ export default function OnlineOrdersPage() {
   const [rf, setRf] = useState({ name: '', phone: '' })
   const [busy, setBusy] = useState(false)
   const [needSql, setNeedSql] = useState(false)
+  const [cash, setCash] = useState([])          // delivered orders where the rider collected money
 
   const cur = !tenant?.currency || tenant.currency === 'LKR' ? 'Rs.' : tenant.currency
   const money = n => `${cur} ${Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
@@ -38,6 +39,17 @@ export default function OnlineOrdersPage() {
       setOrders(o2.data || []); setNeedSql(true)
     }
     if (!r.error) setRiders(r.data || [])
+    const c = await supabase.from('orders').select('id,order_number,rider_id,collected_amount,delivered_at,rider_cash_received_at,customer_name')
+      .eq('tenant_id', tenant.id).eq('source', 'online').eq('cash_collected', true)
+      .gte('delivered_at', new Date(Date.now() - 14 * 86400000).toISOString()).order('delivered_at', { ascending: false }).limit(300)
+    if (!c.error) setCash(c.data || [])
+  }
+
+  async function receiveCash(riderId, ids, total) {
+    if (!window.confirm(`${L('Received', 'ලැබුණා', 'பெறப்பட்டது')} ${money(total)} ${L('from the rider?', 'rider ගෙන්ද?', 'ரைடரிடமிருந்தா?')}`)) return
+    const { error } = await supabase.from('orders').update({ rider_cash_received_at: new Date().toISOString(), rider_cash_received_by: staff?.id || null }).in('id', ids)
+    if (error) return toast.error(error.message)
+    toast.success('💰 ' + L('Cash received', 'Cash ලැබුණා', 'பணம் பெறப்பட்டது')); load()
   }
 
   useEffect(() => {
@@ -52,6 +64,18 @@ export default function OnlineOrdersPage() {
 
   const isDone = o => o.status === 'cancelled' || (o.type === 'delivery' ? !!o.delivered_at : ['served', 'completed', 'paid'].includes(o.status)) || ['completed', 'paid'].includes(o.status)
   const list = useMemo(() => orders.filter(o => tab === 'active' ? !isDone(o) : isDone(o)), [orders, tab])
+  const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0)
+  const cashByRider = useMemo(() => {
+    const m = {}
+    for (const c of cash) {
+      const k = c.rider_id || 'none'
+      m[k] = m[k] || { out: [], recvToday: 0 }
+      if (!c.rider_cash_received_at) m[k].out.push(c)
+      else if (new Date(c.rider_cash_received_at) >= todayStart) m[k].recvToday += Number(c.collected_amount || 0)
+    }
+    return m
+  }, [cash])
+  const outstandingTotal = Object.values(cashByRider).reduce((a, x) => a + x.out.reduce((s, c) => s + Number(c.collected_amount || 0), 0), 0)
   const activeRiders = riders.filter(r => r.active)
   const riderOf = id => riders.find(r => r.id === id)
   const link = r => `${window.location.origin}/rider/${r.token}`
@@ -118,6 +142,7 @@ export default function OnlineOrdersPage() {
     if (o.delivered_at) return ['✅ ' + L('Delivered', 'Delivered', 'டெலிவரி முடிந்தது'), 'ok']
     const items = o.order_items || []
     if (items.length && items.every(i => !i.accepted_at && i.status !== 'cancelled')) return ['⏳ ' + L('Waiting for accept', 'Accept බලාපොරොත්තුවෙන්', 'ஏற்கக் காத்திருக்கிறது'), 'warn']
+    if (o.delivery_status === 'arrived') return ['📍 ' + L('At the door', 'දොර ගාව', 'வாசலில்'), 'go']
     if (o.delivery_status === 'picked') return ['🛵 ' + L('On the way', 'යනවා', 'வழியில்'), 'go']
     if (o.delivery_status === 'assigned') return ['📦 ' + L('Rider assigned', 'Rider assign කළා', 'ரைடர் ஒதுக்கப்பட்டது'), 'go']
     return ['👨‍🍳 ' + ({ ready: L('Ready', 'සූදානම්', 'தயார்'), preparing: L('Preparing', 'හදනවා', 'தயாராகிறது') }[o.status] || L('Accepted', 'Accept කළා', 'ஏற்கப்பட்டது')), 'go']
@@ -131,6 +156,7 @@ export default function OnlineOrdersPage() {
         <div className="oa-tabs">
           <button className={tab === 'active' ? 'on' : ''} onClick={() => setTab('active')}>{L('Active', 'Active', 'செயலில்')}</button>
           <button className={tab === 'done' ? 'on' : ''} onClick={() => setTab('done')}>{L('Done', 'අවසන්', 'முடிந்தவை')}</button>
+          <button className={tab === 'cash' ? 'on' : ''} onClick={() => setTab('cash')}>💰 {L('Rider cash', 'Rider cash', 'ரைடர் பணம்')}{outstandingTotal > 0 ? ` (${money(outstandingTotal)})` : ''}</button>
         </div>
         <button className="btn" onClick={() => setShowRiders(v => !v)}><UserPlus size={16} /> {L('Delivery riders', 'Delivery riders', 'டெலிவரி ரைடர்கள்')} ({activeRiders.length})</button>
       </div>
@@ -158,8 +184,31 @@ export default function OnlineOrdersPage() {
         </div>
       )}
 
-      {!list.length && <div className="oa-empty">{tab === 'active' ? L('No active online orders', 'Active online ඇණවුම් නැහැ', 'செயலில் ஆன்லைன் ஆர்டர்கள் இல்லை') : L('Nothing here yet', 'තවම නැහැ', 'இன்னும் இல்லை')}</div>}
-      {list.map(o => {
+      {tab === 'cash' && (
+        <>
+          <div className="oa-muted">{L('Money the riders collected from customers. Mark it received when the rider hands it over — whatever is still outstanding is the rider’s to bring.', 'Rider ලා customer ගෙන් අරගත් සල්ලි. Rider ඒක භාර දුන්නම "ලැබුණා" කරන්න — ඉතුරු ඒවා rider ගෙන් ගන්න තියෙන ඒවා.', 'ரைடர்கள் வாடிக்கையாளர்களிடம் வாங்கிய பணம். ரைடர் ஒப்படைத்ததும் "பெறப்பட்டது" என குறிக்கவும்.')}</div>
+          {!Object.keys(cashByRider).length && <div className="oa-empty">{L('No rider cash yet', 'Rider cash තාම නැහැ', 'ரைடர் பணம் இன்னும் இல்லை')}</div>}
+          {Object.entries(cashByRider).map(([rid, g]) => {
+            const r = riderOf(rid)
+            const total = g.out.reduce((s, c) => s + Number(c.collected_amount || 0), 0)
+            return (
+              <div key={rid} className="oa-card">
+                <div className="oa-top"><b>🛵 {r?.name || L('Unassigned', 'Assign නැහැ', 'ஒதுக்கப்படவில்லை')}</b>
+                  <span className={`oa-chip ${total > 0 ? 'warn' : 'ok'}`}>{total > 0 ? `${L('Outstanding', 'ගන්න තියෙන්නේ', 'நிலுவை')} ${money(total)}` : '✔ ' + L('All received', 'සේරම ලැබුණා', 'அனைத்தும் பெறப்பட்டது')}</span>
+                  {g.recvToday > 0 && <small>{L('Received today', 'අද ලැබුණා', 'இன்று பெறப்பட்டது')}: {money(g.recvToday)}</small>}
+                </div>
+                {g.out.map(c => {
+                  const old = new Date(c.delivered_at) < todayStart
+                  return <div key={c.id} className="oa-money"><span>{c.order_number} · {c.customer_name} <small style={{ color: old ? '#ef4444' : 'var(--t2)' }}>{new Date(c.delivered_at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{old ? ' ⚠ ' + L('older day', 'පරණ දවසක', 'பழைய நாள்') : ''}</small></span><b>{money(c.collected_amount)}</b></div>
+                })}
+                {total > 0 && <button className="btn btn-primary" onClick={() => receiveCash(rid, g.out.map(c => c.id), total)}>✓ {L('Received', 'ලැබුණා', 'பெறப்பட்டது')} {money(total)}</button>}
+              </div>
+            )
+          })}
+        </>
+      )}
+      {tab !== 'cash' && !list.length && <div className="oa-empty">{tab === 'active' ? L('No active online orders', 'Active online ඇණවුම් නැහැ', 'செயலில் ஆன்லைன் ஆர்டர்கள் இல்லை') : L('Nothing here yet', 'තවම නැහැ', 'இன்னும் இல்லை')}</div>}
+      {tab !== 'cash' && list.map(o => {
         const [chip, cls] = statusChip(o)
         const r = riderOf(o.rider_id)
         const delivery = o.type === 'delivery'

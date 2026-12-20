@@ -89,7 +89,7 @@ export default function RiderPage() {
       const { data: res, error } = await supabase.rpc('rider_update_order', { p_token: token, p_order: o.id, p_status: status, p_collected: status === 'delivered' && collects(o) ? Number(o.total) : null, p_pin: pin || null })
       if (error) throw error
       if (res && res.ok === false) throw new Error(res.error === 'wrong_pin' ? 'Wrong PIN' : res.error === 'locked' ? 'Locked, try later' : 'Failed')
-      toast.success(status === 'delivered' ? '✅ ' + L('Delivered', 'Delivered', 'டெலிவரி முடிந்தது') : '🛵 ' + L('On the way', 'යනවා', 'வழியில்'))
+      toast.success(status === 'delivered' ? '✅ ' + L('Delivered', 'Delivered', 'டெலிவரி முடிந்தது') : status === 'arrived' ? '🔔 ' + L('Customer notified', 'Customer ට දැනුම් දුන්නා', 'வாடிக்கையாளருக்கு அறிவிக்கப்பட்டது') : '🛵 ' + L('On the way', 'යනවා', 'வழியில்'))
       const { data } = await supabase.rpc('rider_get_orders', { p_token: token, p_pin: pin || null }); if (data && !data.error) setD(data)
     } catch (e) { toast.error(e.message || 'Failed') }
     setBusy('')
@@ -105,11 +105,12 @@ export default function RiderPage() {
         {pushSupported() && !pushOn && (
           <button className="rd-b2" style={{ width: '100%', minHeight: 48, border: 0, borderRadius: 14, font: 'inherit', fontWeight: 800, marginBottom: 12 }} onClick={enablePush}>🔔 {L('Turn on delivery alerts', 'Delivery alerts on කරන්න', 'டெலிவரி அறிவிப்புகளை இயக்கு')}</button>
         )}
+        {Number(d.cash_held) > 0 && <div className="rd-pay collect" style={{ marginBottom: 12 }}>💰 {L('Cash you hold — hand it to the cashier', 'ඔබ ළඟ ඇති cash — cashier ට භාර දෙන්න', 'உங்களிடம் உள்ள பணம் — காசாளரிடம் ஒப்படைக்கவும்')}: <b>{money(d.cash_held)}</b></div>}
         <h3 style={{ margin: '4px 0 10px' }}>{L('My deliveries', 'මගේ deliveries', 'என் டெலிவரிகள்')} ({active.length})</h3>
         {!active.length && <div className="oo-empty">{L('No deliveries right now. This page updates by itself.', 'දැන් deliveries නැහැ. මේ page එක ඉබේම update වෙනවා.', 'தற்போது டெலிவரி இல்லை. இந்தப் பக்கம் தானாகப் புதுப்பிக்கப்படும்.')}</div>}
         {active.map(o => (
           <div key={o.id} className="oo-card rd-card">
-            <div className="rd-top"><b>{o.order_number}</b><span className={`rd-chip ${o.delivery_status === 'picked' ? 'go' : ''}`}>{o.delivery_status === 'picked' ? '🛵 ' + L('On the way', 'යනවා', 'வழியில்') : '📦 ' + L('Assigned', 'Assign කළා', 'ஒதுக்கப்பட்டது')}</span></div>
+            <div className="rd-top"><b>{o.order_number}</b><span className={`rd-chip ${o.delivery_status === 'picked' || o.delivery_status === 'arrived' ? 'go' : ''}`}>{o.delivery_status === 'arrived' ? '📍 ' + L('At the door', 'දොර ගාව', 'வாசலில்') : o.delivery_status === 'picked' ? '🛵 ' + L('On the way', 'යනවා', 'வழியில்') : '📦 ' + L('Assigned', 'Assign කළා', 'ஒதுக்கப்பட்டது')}</span></div>
             <div className="rd-name">👤 {o.customer_name} · <a href={`tel:${o.phone}`}>📞 {o.phone}</a></div>
             {o.address && <div className="rd-addr">📍 {o.address}</div>}
             <a className="rd-map" href={mapUrl(o)} target="_blank" rel="noreferrer">🗺 {L('Navigate in Google Maps', 'Google Maps එකේ යන්න', 'Google Maps-இல் செல்')}{o.lat == null ? ' (' + L('address search', 'ලිපිනයෙන්', 'முகவரி') + ')' : ''}</a>
@@ -121,14 +122,15 @@ export default function RiderPage() {
               {Number(o.delivery_fee) > 0 && <small> ({L('incl. delivery', 'delivery ඇතුළුව', 'டெலிவரி உட்பட')} {money(o.delivery_fee)})</small>}
             </div>
             <div className="rd-btns">
-              {o.delivery_status !== 'picked' && <button className="rd-b1" disabled={!!busy} onClick={() => act(o, 'picked')}>🛵 {L('Picked up', 'ගත්තා', 'எடுத்தேன்')}</button>}
+              {o.delivery_status !== 'picked' && o.delivery_status !== 'arrived' && <button className="rd-b1" disabled={!!busy} onClick={() => act(o, 'picked')}>🛵 {L('Picked up', 'ගත්තා', 'எடுத்தேன்')}</button>}
+              {o.delivery_status === 'picked' && <button className="rd-b1" disabled={!!busy} onClick={() => act(o, 'arrived')}>🔔 {L('I am at the door', 'මම දොර ගාව', 'நான் வாசலில்')}</button>}
               <button className="rd-b2" disabled={!!busy} onClick={() => act(o, 'delivered')}>✅ {collects(o) ? L('Delivered & payment collected', 'Delivered + ගෙවීම ලැබුණා', 'டெலிவரி + பணம் பெற்றேன்') : L('Delivered', 'Delivered', 'டெலிவரி முடிந்தது')}</button>
             </div>
           </div>
         ))}
         {done.length > 0 && (<>
           <h4 style={{ margin: '18px 0 8px', color: 'var(--t2)' }}>{L('Delivered (last 12 h)', 'Delivered (පැය 12)', 'டெலிவரி (12 மணி)')}</h4>
-          {done.map(o => <div key={o.id} className="oo-line" style={{ padding: '6px 0' }}><span className="oo-line-n">✅ {o.order_number} · {o.customer_name}</span><b>{o.cash_collected ? money(o.collected_amount) : '—'}</b></div>)}
+          {done.map(o => <div key={o.id} className="oo-line" style={{ padding: '6px 0' }}><span className="oo-line-n">✅ {o.order_number} · {o.customer_name}</span><b>{o.cash_collected ? money(o.collected_amount) + (o.cash_received ? ' ✔' : ' ⏳') : '—'}</b></div>)}
         </>)}
         {d.restaurant_phone && <a className="oo-back" href={`tel:${d.restaurant_phone}`}>📞 {L('Call the restaurant', 'අවන්හලට call කරන්න', 'உணவகத்தை அழை')}</a>}
       </div>

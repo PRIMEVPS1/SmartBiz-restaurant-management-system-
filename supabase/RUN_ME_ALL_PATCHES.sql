@@ -1173,3 +1173,260 @@ END $$;
 GRANT EXECUTE ON FUNCTION rider_get_orders(TEXT, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION rider_update_order(TEXT, UUID, TEXT, NUMERIC, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION rider_save_push(TEXT, TEXT, JSONB) TO anon, authenticated;
+
+
+-- ################################################################################
+-- PATCH 21 — Delivery "arrived at the door" status, rider cash hand-over tracking, location required for delivery,
+--            find-my-order, ordering-software feedback (no rating gating, one per order).   Safe to re-run.
+-- ################################################################################
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS software_feedback_enabled BOOLEAN DEFAULT true;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS online_require_location    BOOLEAN DEFAULT true;
+ALTER TABLE orders  ADD COLUMN IF NOT EXISTS rider_cash_received_at TIMESTAMPTZ;
+ALTER TABLE orders  ADD COLUMN IF NOT EXISTS rider_cash_received_by UUID;
+
+CREATE TABLE IF NOT EXISTS software_feedback (
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id      UUID NOT NULL REFERENCES orders(id)  ON DELETE CASCADE,
+  tenant_id     UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  ordering_mode TEXT NOT NULL CHECK (ordering_mode IN ('delivery','pickup','qr')),
+  rating        INT  NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  comment       TEXT,
+  is_test       BOOLEAN NOT NULL DEFAULT false,
+  created_at    TIMESTAMPTZ DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS software_feedback_one_real ON software_feedback(order_id) WHERE NOT is_test;
+CREATE UNIQUE INDEX IF NOT EXISTS software_feedback_one_test ON software_feedback(order_id) WHERE is_test;
+ALTER TABLE software_feedback ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "sf_admin_read" ON software_feedback;
+CREATE POLICY "sf_admin_read" ON software_feedback FOR SELECT USING (is_platform_admin());   -- customers write only through the RPC below
+
+CREATE OR REPLACE FUNCTION submit_software_feedback(p_token TEXT, p_rating INT, p_comment TEXT DEFAULT NULL, p_test BOOLEAN DEFAULT false)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE o orders; ten tenants; n INT;
+BEGIN
+  SELECT * INTO o FROM orders WHERE track_token = p_token LIMIT 1;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Order not found'; END IF;
+  SELECT * INTO ten FROM tenants WHERE id = o.tenant_id;
+  IF NOT COALESCE(ten.software_feedback_enabled, true) THEN RAISE EXCEPTION 'Not available'; END IF;
+  IF p_rating IS NULL OR p_rating < 1 OR p_rating > 5 THEN RAISE EXCEPTION 'Rating 1-5'; END IF;
+  IF NOT COALESCE(p_test, false) AND NOT (o.delivered_at IS NOT NULL OR o.status IN ('served','completed','paid')) THEN
+    RAISE EXCEPTION 'You can rate after your order arrives';
+  END IF;
+  INSERT INTO software_feedback (order_id, tenant_id, ordering_mode, rating, comment, is_test)
+  VALUES (o.id, o.tenant_id, CASE WHEN o.type = 'delivery' THEN 'delivery' ELSE 'pickup' END, p_rating,
+          NULLIF(left(trim(COALESCE(p_comment, '')), 500), ''), COALESCE(p_test, false))
+  ON CONFLICT DO NOTHING;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN jsonb_build_object('ok', true, 'duplicate', n = 0);
+END $$;
+
+CREATE OR REPLACE FUNCTION reset_test_software_feedback(p_token TEXT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE o orders;
+BEGIN
+  SELECT * INTO o FROM orders WHERE track_token = p_token LIMIT 1;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Order not found'; END IF;
+  DELETE FROM software_feedback WHERE order_id = o.id AND is_test;     -- only test rows can ever be removed here
+  RETURN jsonb_build_object('ok', true);
+END $$;
+
+-- customer lost the tracking page: order number + the phone number used for the order
+CREATE OR REPLACE FUNCTION find_online_order(p_slug TEXT, p_phone TEXT, p_number TEXT)
+RETURNS TEXT LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE tok TEXT; ph TEXT; num TEXT;
+BEGIN
+  ph  := right(regexp_replace(COALESCE(p_phone, ''), '[^0-9]', '', 'g'), 9);
+  num := regexp_replace(COALESCE(p_number, ''), '[^0-9A-Za-z]', '', 'g');
+  IF length(ph) < 7 OR length(num) < 2 THEN RETURN NULL; END IF;
+  SELECT o.track_token INTO tok FROM orders o JOIN tenants t ON t.id = o.tenant_id
+   WHERE t.slug = lower(trim(p_slug)) AND o.source = 'online'
+     AND right(regexp_replace(COALESCE(o.customer_phone, ''), '[^0-9]', '', 'g'), 9) = ph
+     AND regexp_replace(COALESCE(o.order_number, ''), '[^0-9A-Za-z]', '', 'g') ILIKE num
+   ORDER BY o.created_at DESC LIMIT 1;
+  RETURN tok;
+END $$;
+
+CREATE OR REPLACE FUNCTION get_online_menu(p_slug TEXT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE ten tenants;
+BEGIN
+  SELECT * INTO ten FROM tenants WHERE slug = lower(trim(p_slug)) LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  IF tenant_is_locked(ten.id) OR NOT tenant_online_ok(ten) THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object(
+    'tenant', jsonb_build_object('id',ten.id,'name',ten.name,'currency',ten.currency,'logo_url',ten.logo_url,
+              'tax_rate',ten.tax_rate,'vat_enabled',COALESCE(ten.vat_enabled,false),
+              'prices_include_vat',COALESCE(ten.prices_include_vat,false),
+              'pickup',COALESCE(ten.online_pickup,true),'delivery',COALESCE(ten.online_delivery,true),
+              'delivery_fee',COALESCE(ten.online_delivery_fee,0),'min_order',COALESCE(ten.online_min_order,0),
+              'prep_min',COALESCE(ten.online_prep_min,30),'card_ok',COALESCE(ten.online_card_ok,true),
+              'bank_ok',COALESCE(ten.online_bank_ok,false),
+              'bank_details',CASE WHEN COALESCE(ten.online_bank_ok,false) THEN ten.online_bank_details END,
+              'qr_ok',(COALESCE(ten.online_qr_ok,false) AND COALESCE(ten.pay_qr_url,'') <> ''),
+              'pay_qr_url',CASE WHEN COALESCE(ten.online_qr_ok,false) THEN ten.pay_qr_url END,
+              'require_location',COALESCE(ten.online_require_location,true)),
+    'categories', COALESCE((SELECT jsonb_agg(to_jsonb(c) ORDER BY c.sort_order)
+                  FROM menu_categories c WHERE c.tenant_id = ten.id AND c.active), '[]'::jsonb),
+    'items', COALESCE((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.sort_order)
+                  FROM menu_items i WHERE i.tenant_id = ten.id AND i.is_available), '[]'::jsonb)
+  );
+END $$;
+
+CREATE OR REPLACE FUNCTION place_online_order(p_slug TEXT, p_name TEXT, p_phone TEXT, p_type TEXT, p_address TEXT,
+                                              p_pay TEXT, p_notes TEXT, p_items JSONB,
+                                              p_lat NUMERIC DEFAULT NULL, p_lng NUMERIC DEFAULT NULL, p_pay_ref TEXT DEFAULT NULL)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE ten tenants; o_id UUID; o_no TEXT; tok TEXT; sub NUMERIC := 0; tx NUMERIC := 0; fee NUMERIC := 0;
+        it JSONB; mi menu_items; q INT; nm TEXT; ph TEXT; recent INT; summary TEXT; lat NUMERIC := NULL; lng NUMERIC := NULL; pref TEXT;
+BEGIN
+  SELECT * INTO ten FROM tenants WHERE slug = lower(trim(p_slug)) LIMIT 1;
+  IF NOT FOUND OR tenant_is_locked(ten.id) OR NOT tenant_online_ok(ten) THEN RAISE EXCEPTION 'Online ordering is not available'; END IF;
+  nm := left(trim(COALESCE(p_name,'')), 60);  ph := left(regexp_replace(COALESCE(p_phone,''), '[^0-9+]', '', 'g'), 20);
+  IF length(nm) < 2 THEN RAISE EXCEPTION 'Name required'; END IF;
+  IF length(ph) < 7 THEN RAISE EXCEPTION 'Phone required'; END IF;
+  IF p_type NOT IN ('takeaway','delivery') THEN RAISE EXCEPTION 'Invalid order type'; END IF;
+  IF p_type = 'takeaway' AND NOT COALESCE(ten.online_pickup,true)   THEN RAISE EXCEPTION 'Pickup is not available'; END IF;
+  IF p_type = 'delivery' AND NOT COALESCE(ten.online_delivery,true) THEN RAISE EXCEPTION 'Delivery is not available'; END IF;
+  IF p_type = 'delivery' AND length(trim(COALESCE(p_address,''))) < 5 THEN RAISE EXCEPTION 'Address required'; END IF;
+  IF p_pay NOT IN ('cash','card_on_delivery','bank_transfer','qr_pay') THEN RAISE EXCEPTION 'Invalid payment'; END IF;
+  IF p_pay = 'card_on_delivery' AND NOT COALESCE(ten.online_card_ok,true) THEN RAISE EXCEPTION 'Card payment is not available'; END IF;
+  IF p_pay = 'bank_transfer' AND NOT COALESCE(ten.online_bank_ok,false) THEN RAISE EXCEPTION 'Bank transfer is not available'; END IF;
+  IF p_pay = 'qr_pay' AND NOT (COALESCE(ten.online_qr_ok,false) AND COALESCE(ten.pay_qr_url,'') <> '') THEN RAISE EXCEPTION 'QR payment is not available'; END IF;
+  IF jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) = 0 THEN RAISE EXCEPTION 'Empty order'; END IF;
+  SELECT count(*) INTO recent FROM orders WHERE tenant_id = ten.id AND source = 'online'
+     AND customer_phone = ph AND created_at > now() - interval '10 minutes';
+  IF recent >= 3 THEN RAISE EXCEPTION 'Too many orders, please wait a few minutes'; END IF;
+
+  IF p_type = 'delivery' AND p_lat IS NOT NULL AND p_lng IS NOT NULL AND p_lat BETWEEN -90 AND 90 AND p_lng BETWEEN -180 AND 180 THEN
+    lat := round(p_lat, 6); lng := round(p_lng, 6);
+  END IF;
+  IF p_type = 'delivery' AND COALESCE(ten.online_require_location,true) AND lat IS NULL THEN RAISE EXCEPTION 'Please share your location for delivery'; END IF;
+  pref := NULLIF(left(trim(COALESCE(p_pay_ref,'')), 60), '');
+
+  tok := substr(replace(gen_random_uuid()::text, '-', ''), 1, 16);
+  summary := 'ONLINE ' || upper(p_type) || ' | ' || nm || ' | ' || ph
+          || CASE WHEN p_type = 'delivery' THEN ' | ' || left(trim(p_address), 160) ELSE '' END
+          || ' | ' || CASE p_pay WHEN 'cash' THEN 'CASH' WHEN 'card_on_delivery' THEN 'CARD at door'
+                                 WHEN 'bank_transfer' THEN 'BANK TRANSFER' ELSE 'QR PAY' END
+          || CASE WHEN pref IS NOT NULL THEN ' (ref ' || pref || ')' ELSE '' END
+          || CASE WHEN COALESCE(p_notes,'') <> '' THEN ' | ' || left(p_notes, 200) ELSE '' END;
+
+  INSERT INTO orders (tenant_id, order_number, type, status, guest_count, notes, subtotal, service_charge, tax, total,
+                      source, customer_name, customer_phone, delivery_address, payment_pref, track_token, customer_lat, customer_lng, pay_ref)
+  VALUES (ten.id, '', p_type, 'pending', 1, summary, 0,0,0,0,
+          'online', nm, ph, CASE WHEN p_type = 'delivery' THEN left(trim(p_address), 250) END, p_pay, tok, lat, lng, pref)
+  RETURNING id, order_number INTO o_id, o_no;
+
+  FOR it IN SELECT * FROM jsonb_array_elements(p_items) LOOP
+    q := LEAST(GREATEST(COALESCE((it->>'qty')::INT,1),1),50);
+    SELECT * INTO mi FROM menu_items WHERE id = (it->>'id')::UUID AND tenant_id = ten.id AND is_available;
+    IF FOUND THEN
+      INSERT INTO order_items (tenant_id, order_id, menu_item_id, name, price, quantity, notes, status)
+      VALUES (ten.id, o_id, mi.id, mi.name, mi.price, q, NULLIF(left(COALESCE(it->>'note',''),200),''), 'pending');
+      sub := sub + mi.price * q;
+    END IF;
+  END LOOP;
+  IF sub = 0 THEN RAISE EXCEPTION 'No valid items'; END IF;
+  IF sub < COALESCE(ten.online_min_order,0) THEN RAISE EXCEPTION 'Minimum order is %', ten.online_min_order; END IF;
+
+  fee := CASE WHEN p_type = 'delivery' THEN COALESCE(ten.online_delivery_fee,0) ELSE 0 END;
+  tx  := CASE WHEN COALESCE(ten.vat_enabled,false) AND NOT COALESCE(ten.prices_include_vat,false)
+              THEN sub * COALESCE(ten.tax_rate,0) / 100 ELSE 0 END;
+  UPDATE orders SET subtotal = sub, service_charge = 0, tax = tx, delivery_fee = fee, total = sub + tx + fee, status = 'confirmed'
+   WHERE id = o_id;
+  RETURN jsonb_build_object('order_id', o_id, 'order_number', o_no, 'token', tok, 'total', sub + tx + fee);
+END $$;
+
+DROP FUNCTION IF EXISTS rider_get_orders(TEXT);
+CREATE OR REPLACE FUNCTION rider_get_orders(p_token TEXT, p_pin TEXT DEFAULT NULL)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE r delivery_riders; ten tenants; st TEXT;
+BEGIN
+  SELECT * INTO r FROM delivery_riders WHERE token = p_token AND active LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  st := rider_pin_check(r.id, p_pin);
+  IF st <> 'ok' THEN RETURN jsonb_build_object('error', st); END IF;
+  SELECT * INTO ten FROM tenants WHERE id = r.tenant_id;
+  IF NOT ten.active OR tenant_is_locked(ten.id) THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object(
+    'rider', r.name, 'restaurant', ten.name, 'restaurant_phone', ten.phone, 'currency', ten.currency,
+    'cash_held', COALESCE((SELECT sum(x.collected_amount) FROM orders x WHERE x.rider_id = r.id AND x.cash_collected AND x.rider_cash_received_at IS NULL), 0),
+    'orders', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+        'id', o.id, 'order_number', o.order_number, 'customer_name', o.customer_name, 'phone', o.customer_phone,
+        'address', o.delivery_address, 'lat', o.customer_lat, 'lng', o.customer_lng,
+        'total', o.total, 'delivery_fee', COALESCE(o.delivery_fee,0), 'payment_pref', o.payment_pref, 'pay_ref', o.pay_ref,
+        'delivery_status', o.delivery_status, 'assigned_at', o.rider_assigned_at, 'delivered_at', o.delivered_at,
+        'cash_collected', COALESCE(o.cash_collected,false), 'cash_received', (o.rider_cash_received_at IS NOT NULL), 'collected_amount', o.collected_amount,
+        'items', COALESCE((SELECT jsonb_agg(jsonb_build_object('name', oi.name, 'quantity', oi.quantity) ORDER BY oi.created_at)
+                           FROM order_items oi WHERE oi.order_id = o.id AND oi.status <> 'cancelled'), '[]'::jsonb)
+      ) ORDER BY o.rider_assigned_at DESC)
+      FROM orders o
+      WHERE o.rider_id = r.id AND o.status <> 'cancelled'
+        AND (o.delivery_status IS DISTINCT FROM 'delivered' OR o.delivered_at > now() - interval '12 hours')
+    ), '[]'::jsonb));
+END $$;
+
+CREATE OR REPLACE FUNCTION rider_update_order(p_token TEXT, p_order UUID, p_status TEXT, p_collected NUMERIC DEFAULT NULL, p_pin TEXT DEFAULT NULL)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE r delivery_riders; o orders; st TEXT;
+BEGIN
+  SELECT * INTO r FROM delivery_riders WHERE token = p_token AND active LIMIT 1;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Invalid rider link'; END IF;
+  st := rider_pin_check(r.id, p_pin);
+  IF st <> 'ok' THEN RETURN jsonb_build_object('ok', false, 'error', st); END IF;
+  SELECT * INTO o FROM orders WHERE id = p_order AND rider_id = r.id LIMIT 1;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Order not assigned to you'; END IF;
+  IF o.status = 'cancelled' THEN RAISE EXCEPTION 'Order was cancelled'; END IF;
+  IF p_status = 'picked' THEN
+    IF o.delivery_status = 'delivered' THEN RAISE EXCEPTION 'Already delivered'; END IF;
+    UPDATE orders SET delivery_status = 'picked' WHERE id = o.id;
+  ELSIF p_status = 'arrived' THEN
+    IF o.delivery_status = 'delivered' THEN RAISE EXCEPTION 'Already delivered'; END IF;
+    UPDATE orders SET delivery_status = 'arrived' WHERE id = o.id;
+  ELSIF p_status = 'delivered' THEN
+    IF o.delivery_status = 'delivered' THEN RETURN jsonb_build_object('ok', true); END IF;
+    UPDATE orders SET delivery_status = 'delivered', delivered_at = now(),
+           cash_collected = (p_collected IS NOT NULL AND p_collected > 0), collected_amount = CASE WHEN p_collected > 0 THEN round(p_collected, 2) END,
+           status = CASE WHEN status IN ('completed','paid') THEN status ELSE 'served' END
+     WHERE id = o.id;
+  ELSE
+    RAISE EXCEPTION 'Invalid status';
+  END IF;
+  RETURN jsonb_build_object('ok', true);
+END $$;
+
+CREATE OR REPLACE FUNCTION get_online_order(p_token TEXT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE o orders; ten tenants; rd delivery_riders;
+BEGIN
+  SELECT * INTO o FROM orders WHERE track_token = p_token LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT * INTO ten FROM tenants WHERE id = o.tenant_id;
+  IF o.rider_id IS NOT NULL THEN SELECT * INTO rd FROM delivery_riders WHERE id = o.rider_id; END IF;
+  RETURN jsonb_build_object(
+    'order_number', o.order_number, 'status', o.status, 'type', o.type, 'total', o.total, 'delivery_fee', COALESCE(o.delivery_fee,0),
+    'payment_pref', o.payment_pref, 'customer_name', o.customer_name, 'created_at', o.created_at,
+    'restaurant', ten.name, 'slug', ten.slug, 'currency', ten.currency, 'prep_min', COALESCE(ten.online_prep_min,30),
+    'restaurant_phone', ten.phone,
+    'accepted', EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = o.id AND oi.accepted_at IS NOT NULL),
+    'delivery_status', o.delivery_status, 'delivered_at', o.delivered_at,
+    'rider_name', rd.name, 'rider_phone', rd.phone,
+    'review_stars', o.review_stars, 'review_comment', o.review_comment,
+    'google_review_url', ten.google_review_url,
+    'review_enabled', COALESCE(ten.online_review_enabled, true),
+    'sf_enabled', COALESCE(ten.software_feedback_enabled, true),
+    'sf_done', EXISTS (SELECT 1 FROM software_feedback sf WHERE sf.order_id = o.id AND NOT sf.is_test),
+    'sf_test_done', EXISTS (SELECT 1 FROM software_feedback sf WHERE sf.order_id = o.id AND sf.is_test),
+    'items', COALESCE((SELECT jsonb_agg(jsonb_build_object('name', oi.name, 'quantity', oi.quantity, 'price', oi.price) ORDER BY oi.created_at)
+                       FROM order_items oi WHERE oi.order_id = o.id), '[]'::jsonb));
+END $$;
+
+GRANT EXECUTE ON FUNCTION submit_software_feedback(TEXT, INT, TEXT, BOOLEAN) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION reset_test_software_feedback(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION find_online_order(TEXT, TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION get_online_menu(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION place_online_order(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, JSONB, NUMERIC, NUMERIC, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION rider_get_orders(TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION rider_update_order(TEXT, UUID, TEXT, NUMERIC, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION get_online_order(TEXT) TO anon, authenticated;

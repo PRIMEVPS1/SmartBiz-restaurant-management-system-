@@ -3,7 +3,6 @@ import { useEffect, useRef } from 'react'
 import toast from 'react-hot-toast'
 import { supabase } from '../lib/supabase'
 import { useStore } from '../store/useStore'
-import { ringNewOrder } from '../lib/alarm'
 
 export default function DeliveryNotifier() {
   const { tenant, staff } = useStore()
@@ -23,9 +22,11 @@ export default function DeliveryNotifier() {
           // ignore later updates of an old delivery (e.g. when the bill is paid)
           if (!o.delivered_at || Date.now() - new Date(o.delivered_at).getTime() > 3 * 60 * 1000) return
           seen.current.add(key)
-          ringNewOrder(2)
           const money = o.cash_collected ? ` · 💰 ${cur} ${Number(o.collected_amount || 0).toLocaleString()} collected` : ' · no cash to collect'
           toast.success(`✅ Delivered: ${o.order_number || ''} (${o.customer_name || 'customer'})${money}`, { duration: 20000 })
+        } else if (o.delivery_status === 'arrived') {
+          seen.current.add(key)
+          toast(`📍 Rider is at ${o.customer_name || 'the customer'}'s door (${o.order_number || ''})`, { duration: 8000 })
         } else if (o.delivery_status === 'picked') {
           seen.current.add(key)
           toast(`🛵 Rider picked up ${o.order_number || ''} — on the way to ${o.customer_name || 'customer'}`, { duration: 8000 })

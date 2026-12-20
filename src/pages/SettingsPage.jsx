@@ -41,7 +41,7 @@ const BLANK = {
   business_type: 'restaurant', display_currencies: [], extra_levies: [],
   online_enabled: false, online_pickup: true, online_delivery: true, online_card_ok: true,
   online_delivery_fee: 0, online_min_order: 0, online_prep_min: 30,
-  online_bank_ok: false, online_qr_ok: false, online_bank_details: '', online_accept_sec: 60, google_review_url: '', online_review_enabled: true,
+  online_bank_ok: false, online_qr_ok: false, online_bank_details: '', online_accept_sec: 60, google_review_url: '', online_review_enabled: true, software_feedback_enabled: true, online_require_location: true,
 }
 const fromTenant = tn => ({
   ...BLANK,
@@ -56,7 +56,7 @@ const fromTenant = tn => ({
   business_type: tn.business_type || 'restaurant',
   online_enabled: !!tn.online_enabled, online_pickup: tn.online_pickup !== false, online_delivery: tn.online_delivery !== false, online_card_ok: tn.online_card_ok !== false,
   online_delivery_fee: tn.online_delivery_fee ?? 0, online_min_order: tn.online_min_order ?? 0, online_prep_min: tn.online_prep_min ?? 30,
-  online_bank_ok: !!tn.online_bank_ok, online_qr_ok: !!tn.online_qr_ok, online_bank_details: tn.online_bank_details || '', online_accept_sec: tn.online_accept_sec ?? 60, google_review_url: tn.google_review_url || '', online_review_enabled: tn.online_review_enabled !== false,
+  online_bank_ok: !!tn.online_bank_ok, online_qr_ok: !!tn.online_qr_ok, online_bank_details: tn.online_bank_details || '', online_accept_sec: tn.online_accept_sec ?? 60, google_review_url: tn.google_review_url || '', online_review_enabled: tn.online_review_enabled !== false, software_feedback_enabled: tn.software_feedback_enabled !== false, online_require_location: tn.online_require_location !== false,
   display_currencies: Array.isArray(tn.display_currencies) ? tn.display_currencies.map(c => ({ code: c.code, rate: c.rate })) : [],
   extra_levies: Array.isArray(tn.extra_levies) ? tn.extra_levies.map(l => ({ name: l.name, rate: l.rate, compound: l.compound !== false })) : [],
 })
@@ -122,7 +122,7 @@ export default function SettingsPage() {
         kds_warn_min: Number(form.kds_warn_min) || 10, kds_urgent_min: Number(form.kds_urgent_min) || 20,
         online_delivery_fee: Number(form.online_delivery_fee) || 0, online_min_order: Number(form.online_min_order) || 0, online_prep_min: Number(form.online_prep_min) || 30,
         online_bank_ok: !!form.online_bank_ok, online_qr_ok: !!form.online_qr_ok, online_accept_sec: Math.min(600, Math.max(15, Number(form.online_accept_sec) || 60)),
-        online_review_enabled: !!form.online_review_enabled,
+        online_review_enabled: !!form.online_review_enabled, software_feedback_enabled: !!form.software_feedback_enabled, online_require_location: !!form.online_require_location,
         google_review_url: /^https?:\/\//i.test(String(form.google_review_url || '').trim()) ? String(form.google_review_url).trim() : null,
         display_currencies: cleanCur, extra_levies: cleanLev,
       }
@@ -468,6 +468,10 @@ export default function SettingsPage() {
                     <input className="mn-input" type="number" min="5" value={form.online_prep_min} onChange={e => set('online_prep_min', e.target.value)} disabled={dis} />
                   </Field>
                 </div>
+                <Switch checked={form.online_require_location} onChange={v => set('online_require_location', v)} disabled={dis}
+                        label={L('Customer must share GPS location for delivery', 'Delivery එකට customer GPS location එක දිය යුතුයි', 'டெலிவரிக்கு வாடிக்கையாளர் GPS இருப்பிடம் தர வேண்டும்')} />
+                <Switch checked={form.software_feedback_enabled} onChange={v => set('software_feedback_enabled', v)} disabled={dis}
+                        label={L('Show “Rate this ordering system (powered by SmartBiz)” after the review', 'Review එකට පස්සේ “මේ ordering system එක ඇගයීම (powered by SmartBiz)” පෙන්වන්න', 'மதிப்புரைக்குப் பின் “இந்த ஆர்டர் முறையை மதிப்பிடுங்கள் (powered by SmartBiz)” காட்டு')} />
                 <Switch checked={form.online_review_enabled} onChange={v => set('online_review_enabled', v)} disabled={dis}
                         label={L('Ask customers for a review after delivery', 'Delivery එකෙන් පස්සේ customer ගෙන් review එකක් ඉල්ලන්න', 'டெலிவரிக்குப் பின் மதிப்புரை கேட்கவும்')} />
                 {form.online_review_enabled && <Field label={L('Google review link (optional)', 'Google review link එක (අත්‍යවශ්‍ය නොවේ)', 'Google மதிப்புரை இணைப்பு (விருப்பம்)')}
