@@ -249,6 +249,16 @@ export default function BillingPage() {
     } catch (e) { console.error('release table', e) }
   }
 
+  // cash received for a bill goes into the open cash shift as a "sale" (Cash Drawer), so expected cash is right at closing
+  async function recordCashSale(amount, billNo) {
+    if (!(amount > 0) || !isOnline()) return
+    try {
+      const { data: shift } = await supabase.from('cash_shifts').select('id').eq('tenant_id', tenant.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
+      if (!shift) { toast('⚠ ' + tr('No open cash shift — this cash sale was NOT added to the Cash Drawer', 'ක්‍රියාත්මක cash shift එකක් නැහැ — මේ cash විකුණුම Cash Drawer එකට එකතු වුණේ නැහැ', 'திறந்த cash shift இல்லை — இந்த ரொக்க விற்பனை Cash Drawer-இல் சேரவில்லை'), { duration: 7000 }); return }
+      await supabase.from('cash_movements').insert({ tenant_id: tenant.id, shift_id: shift.id, type: 'sale', amount: Number(amount.toFixed(2)), reason: `Bill ${billNo}`, staff_id: staff?.id || null })
+    } catch (e) { console.error('cash sale', e) }
+  }
+
   async function settleSplit() {
     const totalSplit = splits.reduce((s, sp) => s + Number(sp.amount), 0)
     if (Math.abs(totalSplit - total) > 0.5) {
@@ -267,6 +277,7 @@ export default function BillingPage() {
         synced: false, created_at: new Date().toISOString(),
       }
       await offlineWrite('bills', 'INSERT', bill, 'bills')
+      await recordCashSale(splits.filter(sp => sp.method === 'cash').reduce((s, sp) => s + Number(sp.amount), 0), bill.bill_number)
 
       // Insert split records
       for (const sp of splits) {
@@ -306,6 +317,7 @@ export default function BillingPage() {
         synced: false, created_at: new Date().toISOString(),
       }
       await offlineWrite('bills', 'INSERT', bill, 'bills')
+      if (payMethod === 'cash') await recordCashSale(total + tipN, bill.bill_number)
       const updated = { ...order, status: 'billed', updated_at: new Date().toISOString() }
       await offlineWrite('orders', 'UPDATE', updated, 'orders')
       await releaseTable()

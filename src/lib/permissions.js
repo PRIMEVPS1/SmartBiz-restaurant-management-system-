@@ -21,6 +21,7 @@ export const ROLE_ACCESS = {
   '/cash-drawer':  ['owner', 'manager', 'cashier'],
   '/voids':        ['owner', 'manager', 'cashier'],
   '/reports':      ['owner', 'manager'],
+  '/report-center':['owner', 'manager'],
   '/settings':     ['owner', 'manager'],
 }
 

@@ -8,7 +8,7 @@ import toast from 'react-hot-toast'
 import {
   LayoutDashboard, Armchair, ClipboardList, ChefHat, Printer, Receipt, BedDouble, CalendarDays,
   UtensilsCrossed, SlidersHorizontal, Boxes, Users, Gift, Landmark, Undo2, BarChart3, Settings,
-  Crown, LogOut, Sun, Moon, WifiOff, ChevronRight, X, Bike,
+  Crown, LogOut, Sun, Moon, WifiOff, ChevronRight, X, Bike, FileSpreadsheet,
 } from 'lucide-react'
 import LanguageSwitcher from '../LanguageSwitcher'
 import { useI18n } from '../../lib/i18n'
@@ -46,6 +46,7 @@ const NAV = [
   { path: '/cash-drawer',   Icon: Landmark,        label: 'Cash Drawer',      tk: 'nav.cashDrawer' },
   { path: '/voids',         Icon: Undo2,           label: 'Void & Refunds',   tk: 'nav.voids' },
   { path: '/reports',       Icon: BarChart3,       label: 'Reports',          tk: 'nav.reports' },
+  { path: '/report-center', Icon: FileSpreadsheet, label: 'Report Center',    tk: 'nav.reportcenter', module: 'reports' },
   { section: 'System', sk: 'nav.sec.system' },
   { path: '/settings',      Icon: Settings,        label: 'Settings',         tk: 'nav.settings' },
 ]

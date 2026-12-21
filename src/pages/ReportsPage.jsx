@@ -1,5 +1,6 @@
 // src/pages/ReportsPage.jsx
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useStore } from '../store/useStore'
 import toast from 'react-hot-toast'
@@ -97,6 +98,7 @@ export default function ReportsPage() {
       <div className="topbar">
         <div className="topbar-title">{L('Reports & Analytics', 'වාර්තා සහ විශ්ලේෂණ', 'அறிக்கைகள் & பகுப்பாய்வு')}</div>
         <div style={{display:'flex',gap:8}}>
+          <Link className="btn" to="/report-center">📚 Report Center</Link>
           <button className="btn" onClick={load} disabled={loading}>🔄</button>
           <button className="btn" onClick={exportCSV}>{L('⬇️ Export CSV', '⬇️ CSV අපනයනය', '⬇️ CSV ஏற்றுமதி')}</button>
         </div>
