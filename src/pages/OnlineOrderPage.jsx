@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { Search, Plus, Minus, ShoppingBag, X, Store, Truck, Banknote, CreditCard, MapPin, Landmark, QrCode, Download } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { addMyOrder } from '../lib/myOrders'
 import LanguageSwitcher from '../components/LanguageSwitcher'
 import { useTr } from '../lib/tr'
 import './OnlineOrder.css'
@@ -166,6 +167,7 @@ export default function OnlineOrderPage() {
       if (error || !data) throw error || new Error('failed')
       try { localStorage.setItem(KEY, JSON.stringify({ name: form.name, phone: form.phone, address: form.address, pay: payId })) } catch { /* ignore */ }
       try { localStorage.setItem('sb_last_' + slug, JSON.stringify({ token: data.token, no: data.order_number, at: Date.now() })) } catch { /* ignore */ }
+      addMyOrder(slug, { token: data.token, no: data.order_number, at: Date.now(), total: data.total, type: mode })
       navigate(`/track/${data.token}`)
     } catch (e) {
       toast.error((e && e.message) || L('Order failed. Please try again.', 'ඇණවුම අසාර්ථකයි. නැවත උත්සාහ කරන්න.', 'ஆர்டர் தோல்வி. மீண்டும் முயலவும்.'))
@@ -190,6 +192,7 @@ export default function OnlineOrderPage() {
           <div><b>{shop.name}</b><small>{L('Order online', 'ඔන්ලයින් ඇණවුම', 'ஆன்லைன் ஆர்டர்')}</small></div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Link className="oo-myorders" to={`/order/${slug}/orders`}>🧾 {L('My orders', 'මගේ ඇණවුම්', 'என் ஆர்டர்கள்')}</Link>
           {installEvt && !isStandalone && <button className="oo-install" onClick={installApp}><Download size={15} /> {L('Install app', 'App install', 'ஆப் நிறுவு')}</button>}
           <LanguageSwitcher className="light" />
         </div>

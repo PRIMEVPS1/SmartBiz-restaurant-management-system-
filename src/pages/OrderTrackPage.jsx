@@ -6,6 +6,7 @@ import toast from 'react-hot-toast'
 import { supabase } from '../lib/supabase'
 import LanguageSwitcher from '../components/LanguageSwitcher'
 import { useTr } from '../lib/tr'
+import { addMyOrder } from '../lib/myOrders'
 import { ringDoorbell, isAlarmReady, unlockAlarm } from '../lib/alarm'
 import SoftwareFeedback from '../components/SoftwareFeedback'
 import './OnlineOrder.css'
@@ -44,6 +45,7 @@ export default function OrderTrackPage() {
       try {
         const { data } = await supabase.rpc('get_online_order', { p_token: token })
         if (!stop) setO(data || null)
+        if (data && data.slug) addMyOrder(data.slug, { token, no: data.order_number, at: new Date(data.created_at).getTime(), total: data.total, type: data.type })   // opening any tracking link saves it to this phone's list
       } catch { /* keep last */ }
     }
     load()
@@ -148,6 +150,7 @@ export default function OrderTrackPage() {
           </div>
         )}
         {stage >= 3 && o.sf_enabled !== false && (reviewDone || test) && <SoftwareFeedback key={test ? 't' : 'r'} order={o} token={token} test={test} onPayload={setLastPayload} />}
+        {o.slug && <Link className="oo-back" to={`/order/${o.slug}/orders`}>🧾 {L('My orders', 'මගේ ඇණවුම්', 'என் ஆர்டர்கள்')}</Link>}
         {o.slug && <Link className="oo-back" to={`/order/${o.slug}`}>← {L('Back to menu', 'Menu එකට ආපසු', 'மெனுவுக்குத் திரும்பு')}</Link>}
       </div>
     </div>

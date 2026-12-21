@@ -35,6 +35,7 @@ import OrderTrackPage   from './pages/OrderTrackPage'
 import RiderPage        from './pages/RiderPage'
 import OnlineOrdersPage from './pages/OnlineOrdersPage'
 import ReportCenterPage from './pages/ReportCenterPage'
+import MyOrdersPage     from './pages/MyOrdersPage'
 import InstallPrompt    from './components/InstallPrompt'
 import LockedScreen     from './components/LockedScreen'
 import { canAccess, homeFor } from './lib/permissions'
@@ -158,6 +159,7 @@ export default function App() {
         <Route path="/admin"          element={<ProtectedRoute ready={ready} isAdmin={isAdmin} requireTenant={false}><AdminPage /></ProtectedRoute>} />
         <Route path="/menu/:qrToken"  element={<CustomerMenu />} />
         <Route path="/order/:slug"    element={<OnlineOrderPage />} />
+        <Route path="/order/:slug/orders" element={<MyOrdersPage />} />
         <Route path="/track/:token"   element={<OrderTrackPage />} />
         <Route path="/rider/:token"   element={<RiderPage />} />
         <Route path="/" element={

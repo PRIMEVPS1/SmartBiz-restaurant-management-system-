@@ -131,3 +131,16 @@
 .oo-geo-warn button { border: 1px solid #f59e0b; background: transparent; color: #f59e0b; border-radius: 10px; padding: 4px 10px; font: inherit; cursor: pointer; }
 /* customers never see the external "Report a problem" button (they use the feedback blocks) */
 body.sb-no-report .sb-report-btn { display: none !important; }
+
+/* my orders */
+.oo-myorders { display: inline-flex; align-items: center; gap: 6px; background: var(--s2); color: var(--text); border: 1px solid var(--border2); font-weight: 700; font-size: 13px; padding: 8px 12px; border-radius: 20px; text-decoration: none; }
+.mo-h { margin: 6px 0 8px; }
+.mo-card { display: flex; flex-direction: column; gap: 6px; background: var(--s1); border: 1px solid var(--border); border-radius: 16px; padding: 12px 14px; margin-bottom: 10px; color: var(--text); text-decoration: none; }
+.mo-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mo-chip { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 12px; background: var(--s2); }
+.mo-chip.go { background: rgba(41,182,246,.18); color: var(--accent); } .mo-chip.ok { background: rgba(22,163,74,.18); color: #16a34a; }
+.mo-chip.warn { background: rgba(245,158,11,.18); color: #f59e0b; } .mo-chip.bad { background: rgba(239,68,68,.18); color: #ef4444; }
+.mo-items { color: var(--t2); font-size: 13.5px; }
+.mo-bot { display: flex; justify-content: space-between; align-items: center; } .mo-bot small { color: var(--t2); }
+.mo-hist { border: 0; background: none; color: var(--t2); font: inherit; font-weight: 700; padding: 8px 0; cursor: pointer; }
+.mo-clear { border: 1px solid var(--border2); background: transparent; color: var(--t2); font: inherit; padding: 8px 12px; border-radius: 12px; cursor: pointer; width: 100%; }

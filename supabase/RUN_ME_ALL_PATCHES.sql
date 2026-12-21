@@ -1445,3 +1445,28 @@ BEGIN
 END $$;
 ALTER TABLE bills ADD CONSTRAINT bills_payment_method_check
   CHECK (payment_method IN ('cash','card','mobile','split','qr','bank','rider'));
+
+
+-- ################################################################################
+-- PATCH 23 — "My orders": a customer on a new phone proves ONE order (number + phone) and gets his recent orders back.   Safe to re-run.
+-- ################################################################################
+CREATE OR REPLACE FUNCTION find_online_orders(p_slug TEXT, p_phone TEXT, p_number TEXT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE ph TEXT; num TEXT; tid UUID; ok BOOLEAN;
+BEGIN
+  ph  := right(regexp_replace(COALESCE(p_phone, ''), '[^0-9]', '', 'g'), 9);
+  num := regexp_replace(COALESCE(p_number, ''), '[^0-9A-Za-z]', '', 'g');
+  IF length(ph) < 7 OR length(num) < 2 THEN RETURN '[]'::jsonb; END IF;
+  SELECT id INTO tid FROM tenants WHERE slug = lower(trim(p_slug)) LIMIT 1;
+  IF tid IS NULL THEN RETURN '[]'::jsonb; END IF;
+  SELECT EXISTS (SELECT 1 FROM orders o WHERE o.tenant_id = tid AND o.source = 'online'
+                   AND right(regexp_replace(COALESCE(o.customer_phone, ''), '[^0-9]', '', 'g'), 9) = ph
+                   AND regexp_replace(COALESCE(o.order_number, ''), '[^0-9A-Za-z]', '', 'g') ILIKE num) INTO ok;
+  IF NOT ok THEN RETURN '[]'::jsonb; END IF;
+  RETURN COALESCE((SELECT jsonb_agg(jsonb_build_object('token', x.track_token, 'no', x.order_number, 'at', x.created_at, 'total', x.total, 'type', x.type) ORDER BY x.created_at DESC)
+                     FROM (SELECT o.track_token, o.order_number, o.created_at, o.total, o.type FROM orders o
+                            WHERE o.tenant_id = tid AND o.source = 'online'
+                              AND right(regexp_replace(COALESCE(o.customer_phone, ''), '[^0-9]', '', 'g'), 9) = ph
+                            ORDER BY o.created_at DESC LIMIT 30) x), '[]'::jsonb);
+END $$;
+GRANT EXECUTE ON FUNCTION find_online_orders(TEXT, TEXT, TEXT) TO anon, authenticated;
