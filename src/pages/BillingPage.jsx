@@ -11,7 +11,7 @@ import { calcTotals, vatOn, fxLines, serviceRate, corkageAmount } from '../lib/p
 import { consumeByRecipe } from '../lib/inventoryEngine'
 import { agentAlive, agentPrint } from '../lib/printAgent'
 import toast from 'react-hot-toast'
-import { ArrowLeft, Search, ShoppingCart, ChefHat, Banknote, CreditCard, Smartphone, Landmark, Printer, Scissors, Scale, CheckCircle2, Minus, Plus, ChevronUp, Clock } from 'lucide-react'
+import { ArrowLeft, Search, ShoppingCart, ChefHat, Banknote, CreditCard, Smartphone, Landmark, Bike, Printer, Scissors, Scale, CheckCircle2, Minus, Plus, ChevronUp, Clock } from 'lucide-react'
 import { useI18n } from '../lib/i18n'
 import { useTr } from '../lib/tr'
 import './BillingPage.css'
@@ -21,6 +21,7 @@ const PAY_METHODS = [
   { k:'card',   Icon: CreditCard, tk:'pos.card',   label:'Card'   },
   { k:'mobile', Icon: Smartphone, tk:'pos.mobile', label:'QR / Mobile' },
   { k:'bank',   Icon: Landmark,   tk:'pos.bank',   label:'Bank'   },
+  { k:'rider',  Icon: Bike,       tk:'pos.rider',  label:'Cash on delivery' },   // only for online delivery orders paid in cash to the rider
 ]
 
 export default function BillingPage() {
@@ -74,7 +75,13 @@ export default function BillingPage() {
       const { data } = await supabase.from('orders')
         .select('*, order_items(*), restaurant_tables(number)')
         .eq('id', orderId).single()
-      if (data) { setOrder(data); setItems(data.order_items || []) }
+      if (data) {
+        setOrder(data); setItems(data.order_items || [])
+        if (data.source === 'online') {   // customer already chose how to pay → pre-select it
+          const m = { cash: data.cash_collected ? 'rider' : 'cash', card_on_delivery: 'card', bank_transfer: 'bank', qr_pay: 'mobile' }[data.payment_pref]
+          if (m) setPayMethod(m)
+        }
+      }
     } else {
       const orders = await localGetAll('orders')
       const o = orders.find(x => x.id === orderId)
@@ -186,8 +193,9 @@ export default function BillingPage() {
 
   async function recalcOrder(allItems) {
     const disc = parseFloat(discount || 0)
-    const T = calcTotals({ items: allItems, tenant, discount: disc, discountType: discType, serviceRateOverride: scOverride })
-    const subtotal = T.subtotal, sc = T.sc, tax = T.tax, total = T.total
+    const T = calcTotals({ items: allItems, tenant, discount: disc, discountType: discType, serviceRateOverride: order?.source === 'online' ? 0 : scOverride })
+    const subtotal = T.subtotal, sc = T.sc, tax = T.tax
+    const total = T.total + (order?.source === 'online' && order?.type === 'delivery' ? Number(order.delivery_fee || 0) : 0)
     const updated  = { ...order, subtotal, service_charge: sc, tax, discount: T.discount, total, status: 'preparing', updated_at: new Date().toISOString() }
     await offlineWrite('orders', 'UPDATE', updated, 'orders')
     setOrder(updated)
@@ -254,7 +262,7 @@ export default function BillingPage() {
         subtotal: order.subtotal || subtotal, service_charge: sc,
         tax, discount: T.discount, total,
         byob_bottles: byob, corkage,
-        payment_method: 'split', payment_status: 'paid',
+        payment_method: 'split', payment_status: 'paid', delivery_fee: delFee,
         cashier_id: staff?.id, paid_at: new Date().toISOString(),
         synced: false, created_at: new Date().toISOString(),
       }
@@ -289,6 +297,7 @@ export default function BillingPage() {
         tax, discount: T.discount, total,
         byob_bottles: byob, corkage,
         payment_method: payMethod, payment_status: 'paid',
+        delivery_fee: delFee,
         tip: tipN,
         payments: [{ method: payMethod, amount: Number(total.toFixed(2)), ref: payRef || null,
                      cash_given: payMethod === 'cash' && cashGiven ? Number(cashGiven) : null,
@@ -326,6 +335,7 @@ export default function BillingPage() {
     if (vatOn(tenant)) L.push({ text: `VAT ${tenant?.tax_rate}%${T.incl ? ' (incl.)' : ''}`, pair: m(tax) })
     if (T.discount > 0) L.push({ text: 'Discount' + (discType === 'pct' ? ` ${discount}%` : ''), pair: '-' + m(T.discount) })
     if (corkage > 0) L.push({ text: `Corkage (BYOB x${byob})`, pair: m(corkage) })
+    if (delFee > 0) L.push({ text: 'Delivery charge', pair: m(delFee) })
     L.push({ rule: true })
     L.push({ text: 'TOTAL', pair: m(total), bold: true, size: 2 })
     fxLines(total, tenant).forEach(f => L.push({ text: `≈ ${f.code}`, pair: f.amount.toFixed(2) }))
@@ -352,7 +362,11 @@ export default function BillingPage() {
     setTimeout(() => { window.print(); setPrinting(false) }, 300)       // no agent → normal browser print
   }
 
-  const T        = calcTotals({ items, tenant, discount: discount || 0, discountType: discType, serviceRateOverride: scOverride })
+  // online orders: the customer already saw the final price (no service charge) — the bill must show the same, plus the delivery charge
+  const onlineOrder = order?.source === 'online'
+  const delFee   = onlineOrder && order?.type === 'delivery' ? Number(order.delivery_fee || 0) : 0
+  const riderCash = onlineOrder && order?.payment_pref === 'cash' && !!order?.cash_collected && order?.delivery_status === 'delivered'
+  const T        = calcTotals({ items, tenant, discount: discount || 0, discountType: discType, serviceRateOverride: onlineOrder ? 0 : scOverride })
   const subtotal = T.subtotal
   const sc       = T.sc
   const tax      = T.tax
@@ -362,7 +376,7 @@ export default function BillingPage() {
                  : tenant?.corkage_type === 'percent' ? `${corkFee}%` : `Rs. ${corkFee} ${t('pos.each')}`
   const svcTenant = serviceRate(tenant)
   const canEditSC = ['owner', 'manager'].includes(staff?.role)
-  const total    = T.total + corkage
+  const total    = T.total + corkage + delFee
   const tipN     = Number(tip) || 0
   const cartTotal = cart.reduce((s, c) => s + (c.price * c.quantity), 0)
 
@@ -510,7 +524,7 @@ export default function BillingPage() {
         {/* Bill summary */}
         <div className="bill-summary">
           <div className="bs-row"><span>{t('pos.subtotal')}</span><span>Rs. {subtotal.toLocaleString()}</span></div>
-          {(svcTenant > 0 || scOverride != null) && (
+          {!onlineOrder && (svcTenant > 0 || scOverride != null) && (
             <div className="bs-row">
               <span>
                 {t('pos.service')} ({T.scRate}%)
@@ -555,6 +569,7 @@ export default function BillingPage() {
             </div>
           )}
           <div className="bs-divider" />
+          {delFee > 0 && <div className="bs-row"><span>🛵 {tr('Delivery charge', 'Delivery ගාස්තුව', 'டெலிவரி கட்டணம்')}</span><span>Rs. {delFee.toFixed(0)}</span></div>}
           <div className="bs-row bs-total"><span>{t('pos.total')}</span><span>Rs. {total.toFixed(0)}</span></div>
           {fxLines(total, tenant).length > 0 && (
             <div className="bs-fx">{fxLines(total, tenant).map(f => <span key={f.code}>≈ {f.code} {f.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>)}</div>
@@ -568,7 +583,7 @@ export default function BillingPage() {
 
           <div className="pay-label">{t('pos.payMethod')}</div>
           <div className="pay-methods">
-            {PAY_METHODS.map(p => (
+            {PAY_METHODS.filter(p => p.k !== 'rider' || riderCash).map(p => (
               <button key={p.k} className={`pay-btn ${payMethod === p.k ? 'active' : ''}`} onClick={() => setPayMethod(p.k)}>
                 <p.Icon size={22} /><span>{t(p.tk)}</span>
               </button>
@@ -653,7 +668,7 @@ export default function BillingPage() {
                       <div className="mn-field">
                         <label>Payment</label>
                         <select className="mn-input" value={sp.method} onChange={e => updateSplit(sp.index, 'method', e.target.value)}>
-                          {PAY_METHODS.map(p => <option key={p.k} value={p.k}>{p.icon} {p.label}</option>)}
+                          {PAY_METHODS.filter(p => p.k !== 'rider').map(p => <option key={p.k} value={p.k}>{p.icon} {p.label}</option>)}
                         </select>
                       </div>
                     </div>
@@ -696,6 +711,7 @@ export default function BillingPage() {
         {vatOn(tenant) && <div className="receipt-row"><span>VAT {tenant?.tax_rate}%{T.incl ? ' (incl.)' : ''}</span><span>Rs. {tax.toFixed(2)}</span></div>}
         {T.discount > 0 && <div className="receipt-row"><span>Discount{discType === 'pct' ? ` ${discount}%` : ''}</span><span>-Rs. {T.discount.toFixed(2)}</span></div>}
         {corkage > 0 && <div className="receipt-row"><span>Corkage (BYOB x{byob})</span><span>Rs. {corkage.toFixed(2)}</span></div>}
+        {delFee > 0 && <div className="receipt-row"><span>Delivery charge</span><span>Rs. {delFee.toFixed(2)}</span></div>}
         <div className="receipt-line" />
         <div className="receipt-total"><span>TOTAL</span><span>Rs. {total.toFixed(2)}</span></div>
         {tipN > 0 && <div className="receipt-row"><span>Tip</span><span>Rs. {tipN.toFixed(2)}</span></div>}

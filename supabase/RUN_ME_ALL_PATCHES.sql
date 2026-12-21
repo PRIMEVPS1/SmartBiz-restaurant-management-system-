@@ -1430,3 +1430,18 @@ GRANT EXECUTE ON FUNCTION place_online_order(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT,
 GRANT EXECUTE ON FUNCTION rider_get_orders(TEXT, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION rider_update_order(TEXT, UUID, TEXT, NUMERIC, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION get_online_order(TEXT) TO anon, authenticated;
+
+
+-- ################################################################################
+-- PATCH 22 — "Rider COD" payment method for bills (cash the delivery rider collected) + delivery charge on the bill.   Safe to re-run.
+-- ################################################################################
+ALTER TABLE bills ADD COLUMN IF NOT EXISTS delivery_fee NUMERIC(10,2) DEFAULT 0;
+DO $$
+DECLARE c RECORD;
+BEGIN
+  FOR c IN SELECT conname FROM pg_constraint
+            WHERE conrelid = 'bills'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ILIKE '%payment_method%'
+  LOOP EXECUTE format('ALTER TABLE bills DROP CONSTRAINT %I', c.conname); END LOOP;
+END $$;
+ALTER TABLE bills ADD CONSTRAINT bills_payment_method_check
+  CHECK (payment_method IN ('cash','card','mobile','split','qr','bank','rider'));

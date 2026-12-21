@@ -46,7 +46,19 @@ export default function OnlineOrdersPage() {
   }
 
   async function receiveCash(riderId, ids, total) {
-    if (!window.confirm(`${L('Received', 'ලැබුණා', 'பெறப்பட்டது')} ${money(total)} ${L('from the rider?', 'rider ගෙන්ද?', 'ரைடரிடமிருந்தா?')}`)) return
+    // the money goes into the cashier's OPEN cash shift (Cash Drawer → ▲ In), so the drawer balance stays right
+    const { data: shift } = await supabase.from('cash_shifts').select('id').eq('tenant_id', tenant.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
+    const rName = riderOf(riderId)?.name || 'rider'
+    const msg = `${L('Received', 'ලැබුණා', 'பெறப்பட்டது')} ${money(total)} ${L('from', 'ගෙන්', 'இடமிருந்து')} ${rName}?`
+      + (shift ? '' : `\n\n⚠ ${L('No open cash shift — it will NOT be added to the Cash Drawer. Open a shift first if you want that.', 'ක්‍රියාත්මක cash shift එකක් නැහැ — Cash Drawer එකට එකතු වෙන්නේ නැහැ. ඕන නම් කලින් shift එකක් open කරන්න.', 'திறந்த cash shift இல்லை — Cash Drawer-இல் சேராது.')}`)
+    if (!window.confirm(msg)) return
+    if (shift) {
+      const { error: me } = await supabase.from('cash_movements').insert({
+        tenant_id: tenant.id, shift_id: shift.id, type: 'in', amount: Number(total),
+        reason: `Rider cash: ${rName} (${ids.length} ${ids.length > 1 ? 'orders' : 'order'})`, staff_id: staff?.id || null,
+      })
+      if (me) return toast.error(me.message)
+    }
     const { error } = await supabase.from('orders').update({ rider_cash_received_at: new Date().toISOString(), rider_cash_received_by: staff?.id || null }).in('id', ids)
     if (error) return toast.error(error.message)
     toast.success('💰 ' + L('Cash received', 'Cash ලැබුණා', 'பணம் பெறப்பட்டது')); load()
