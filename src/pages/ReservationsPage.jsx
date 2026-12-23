@@ -69,7 +69,8 @@ export default function ReservationsPage() {
 
   async function updateStatus(res, status) {
     try {
-      await supabase.from('reservations').update({ status }).eq('id', res.id)
+      const { error } = await supabase.from('reservations').update({ status }).eq('id', res.id)
+      if (error) throw error
       setReservations(prev => prev.map(r => r.id === res.id ? { ...r, status } : r))
       toast.success(`${L('Status', 'තත්ත්වය', 'நிலை')} → ${stL(status)}`)
     } catch(e) { toast.error(e.message) }

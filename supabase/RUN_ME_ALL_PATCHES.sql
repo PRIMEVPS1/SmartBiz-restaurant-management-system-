@@ -1803,3 +1803,40 @@ BEGIN
   RETURN jsonb_build_object('nights', v_nights, 'room', s.rate * v_nights, 'sc_rate', v_scr, 'sc', v_sc, 'levies', v_levies,
     'vat_rate', v_rate, 'vat', v_vat, 'total', v_total, 'paid', v_paid, 'taxable', v_sub, 'vat_incl', COALESCE(t.prices_include_vat, false));
 END $$;
+
+-- ===== PATCH 31: no double booking of a room =====
+CREATE OR REPLACE FUNCTION room_reservation_clash() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE a DATE; b DATE; today DATE := (now() AT TIME ZONE 'Asia/Colombo')::date;
+BEGIN
+  IF NEW.type <> 'room' OR NEW.room_id IS NULL OR NEW.status <> 'confirmed' THEN RETURN NEW; END IF;
+  PERFORM pg_advisory_xact_lock(hashtext(NEW.room_id::text));
+  a := (NEW.date_from AT TIME ZONE 'Asia/Colombo')::date;
+  b := GREATEST(COALESCE((NEW.date_to AT TIME ZONE 'Asia/Colombo')::date, a + 1), a + 1);
+  IF EXISTS (SELECT 1 FROM reservations r WHERE r.id <> NEW.id AND r.tenant_id = NEW.tenant_id AND r.room_id = NEW.room_id
+      AND r.type = 'room' AND r.status = 'confirmed'
+      AND (r.date_from AT TIME ZONE 'Asia/Colombo')::date < b
+      AND GREATEST(COALESCE((r.date_to AT TIME ZONE 'Asia/Colombo')::date, (r.date_from AT TIME ZONE 'Asia/Colombo')::date + 1), (r.date_from AT TIME ZONE 'Asia/Colombo')::date + 1) > a)
+  THEN RAISE EXCEPTION 'This room is already reserved for those dates'; END IF;
+  IF EXISTS (SELECT 1 FROM stays s WHERE s.tenant_id = NEW.tenant_id AND s.room_id = NEW.room_id AND s.status = 'open'
+      AND (s.check_in AT TIME ZONE 'Asia/Colombo')::date < b
+      AND CASE WHEN s.expected_out IS NULL THEN today + 1
+          ELSE GREATEST(s.expected_out, (s.check_in AT TIME ZONE 'Asia/Colombo')::date + 1, today) END > a)
+  THEN RAISE EXCEPTION 'This room is occupied on those dates'; END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_room_reservation_clash ON reservations;
+CREATE TRIGGER trg_room_reservation_clash BEFORE INSERT OR UPDATE ON reservations FOR EACH ROW EXECUTE FUNCTION room_reservation_clash();
+
+CREATE OR REPLACE FUNCTION stay_reservation_clash() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE today DATE := (now() AT TIME ZONE 'Asia/Colombo')::date;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext(NEW.room_id::text));
+  IF EXISTS (SELECT 1 FROM reservations r WHERE r.tenant_id = NEW.tenant_id AND r.room_id = NEW.room_id AND r.type = 'room'
+      AND r.status = 'confirmed' AND r.id IS DISTINCT FROM NEW.reservation_id
+      AND (r.date_from AT TIME ZONE 'Asia/Colombo')::date < GREATEST(COALESCE(NEW.expected_out, today + 1), today + 1)
+      AND GREATEST(COALESCE((r.date_to AT TIME ZONE 'Asia/Colombo')::date, (r.date_from AT TIME ZONE 'Asia/Colombo')::date + 1), (r.date_from AT TIME ZONE 'Asia/Colombo')::date + 1) > today)
+  THEN RAISE EXCEPTION 'Another guest has reserved this room for those dates'; END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_stay_reservation_clash ON stays;
+CREATE TRIGGER trg_stay_reservation_clash BEFORE INSERT ON stays FOR EACH ROW EXECUTE FUNCTION stay_reservation_clash();
