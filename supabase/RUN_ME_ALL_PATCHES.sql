@@ -1630,3 +1630,47 @@ BEGIN
 END $$;
 DROP TRIGGER IF EXISTS trg_bill_to_room ON bills;
 CREATE TRIGGER trg_bill_to_room AFTER INSERT ON bills FOR EACH ROW EXECUTE FUNCTION bill_to_room();
+
+-- ===== PATCH 27: suppliers, purchase orders, goods received =====
+CREATE TABLE IF NOT EXISTS suppliers (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, phone TEXT, created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS purchases (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  po_no BIGINT GENERATED ALWAYS AS IDENTITY, supplier_id UUID NOT NULL REFERENCES suppliers(id),
+  lines JSONB NOT NULL, total NUMERIC(14,2) NOT NULL DEFAULT 0, invoice_no TEXT,
+  status TEXT NOT NULL DEFAULT 'ordered' CHECK (status IN ('ordered','received','cancelled')),
+  created_at TIMESTAMPTZ DEFAULT now(), received_at TIMESTAMPTZ);
+ALTER TABLE suppliers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE purchases ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS suppliers_all ON suppliers;
+CREATE POLICY suppliers_all ON suppliers FOR ALL TO authenticated
+  USING (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager')) WITH CHECK (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager'));
+DROP POLICY IF EXISTS purchases_all ON purchases;
+CREATE POLICY purchases_all ON purchases FOR ALL TO authenticated
+  USING (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager')) WITH CHECK (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager'));
+
+CREATE OR REPLACE FUNCTION receive_purchase(p_id UUID, p_lines JSONB, p_invoice TEXT DEFAULT NULL)
+RETURNS NUMERIC LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE p purchases; l JSONB; q NUMERIC; c NUMERIC; v_total NUMERIC := 0;
+BEGIN
+  SELECT * INTO p FROM purchases WHERE id = p_id AND tenant_id = get_tenant_id() AND status = 'ordered' FOR UPDATE;
+  IF NOT FOUND OR COALESCE(my_role(),'') NOT IN ('owner','manager') THEN RAISE EXCEPTION 'Not allowed'; END IF;
+  FOR l IN SELECT * FROM jsonb_array_elements(p_lines) LOOP
+    q := (l->>'qty')::numeric; c := (l->>'cost')::numeric;
+    IF q IS NULL OR c IS NULL OR q < 0 OR c < 0 THEN RAISE EXCEPTION 'Check quantity and price'; END IF;
+    CONTINUE WHEN q = 0;
+    UPDATE inventory_items SET
+      cost_per_unit = round((GREATEST(quantity,0) * COALESCE(cost_per_unit,0) + q * c) / (GREATEST(quantity,0) + q), 2),
+      quantity = quantity + q
+    WHERE id = (l->>'item_id')::uuid AND tenant_id = p.tenant_id;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Item not found'; END IF;
+    INSERT INTO inventory_log (tenant_id, item_id, type, quantity, reason, staff_id)
+    VALUES (p.tenant_id, (l->>'item_id')::uuid, 'in', q, 'GRN PO-' || p.po_no,
+      (SELECT id FROM staff WHERE auth_id = auth.uid() AND tenant_id = p.tenant_id LIMIT 1));
+    v_total := v_total + q * c;
+  END LOOP;
+  UPDATE purchases SET status = 'received', lines = p_lines, total = v_total, invoice_no = p_invoice, received_at = now() WHERE id = p.id;
+  RETURN v_total;
+END $$;
+GRANT EXECUTE ON FUNCTION receive_purchase(UUID, JSONB, TEXT) TO authenticated;

@@ -41,6 +41,7 @@ const NAV = [
   { path: '/menu',          Icon: UtensilsCrossed, label: 'Menu Management',  tk: 'nav.menu' },
   { path: '/modifiers',     Icon: SlidersHorizontal, label: 'Modifiers',      tk: 'nav.modifiers' },
   { path: '/inventory',     Icon: Boxes,           label: 'Inventory',        tk: 'nav.inventory' },
+  { path: '/purchasing',    Icon: Boxes,           label: 'Purchasing', tk: 'nav.purchasing', module: 'inventory' },
   { path: '/staff',         Icon: Users,           label: 'Staff & HR',       tk: 'nav.staff' },
   { path: '/customers',     Icon: Gift,            label: 'Loyalty & CRM',    tk: 'nav.customers' },
   { section: 'Finance', sk: 'nav.sec.finance' },
