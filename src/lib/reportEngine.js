@@ -272,6 +272,23 @@ REPORTS.push(
   } },
 )
 
+REPORTS.push(
+  { id: 'vat', group: 'Sales', title: 'VAT summary', needs: ['bills', 'checkouts'], build: ({ bills, checkouts }) => {
+      const days = {}
+      const at = k => (days[k] = days[k] || { date: k, rGross: 0, rVat: 0, hGross: 0, hVat: 0 })
+      ;(bills || []).forEach(b => { const d = at(dayKey(billTs(b))); d.rGross += n(b.total); d.rVat += n(b.tax) })
+      ;(checkouts || []).forEach(s => {   // room part only: restaurant bills charged to the room are already counted above
+        const b = s.bill || {}, extra = (b.levies || []).reduce((t, l) => t + n(l.amount), 0)
+        const charges = (b.taxable != null ? n(b.taxable) : n(b.room))
+        const d = at(dayKey(s.check_out)); d.hVat += n(b.vat); d.hGross += charges + n(b.sc) + extra + (b.vat_incl ? 0 : n(b.vat))
+      })
+      const rows = Object.values(days).sort((a, b) => a.date.localeCompare(b.date)).map(r => ({ date: r.date, rGross: r2(r.rGross), rVat: r2(r.rVat), hGross: r2(r.hGross), hVat: r2(r.hVat), vat: r2(r.rVat + r.hVat) }))
+      const columns = [{ key: 'date', label: 'Date', type: 'date' }, { key: 'rGross', label: 'Restaurant total', type: 'money' }, { key: 'rVat', label: 'Restaurant VAT', type: 'money' },
+        { key: 'hGross', label: 'Room total', type: 'money' }, { key: 'hVat', label: 'Room VAT', type: 'money' }, { key: 'vat', label: 'VAT total', type: 'money' }]
+      return { columns, rows, totals: totalsOf(rows, columns) }
+  } },
+)
+
 export const REPORT_GROUPS = ['Sales', 'Operations', 'Inventory', 'Guests', 'Hotel']
 export const getReport = id => REPORTS.find(r => r.id === id)
 

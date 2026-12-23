@@ -1741,3 +1741,65 @@ DROP POLICY IF EXISTS payroll_all ON payroll;
 CREATE POLICY payroll_all ON payroll FOR ALL TO authenticated
   USING (tenant_id = get_tenant_id() AND my_role() = 'owner')
   WITH CHECK (tenant_id = get_tenant_id() AND my_role() = 'owner' AND EXISTS (SELECT 1 FROM staff x WHERE x.id = staff_id AND x.tenant_id = payroll.tenant_id));
+
+-- ===== PATCH 30: a void / refund of a room-charged bill is credited back to the open room bill =====
+ALTER TABLE folio_items DROP CONSTRAINT IF EXISTS folio_items_amount_check;
+ALTER TABLE folio_items ADD CONSTRAINT folio_items_amount_check CHECK (amount > 0 OR (taxed AND amount <> 0));
+DROP POLICY IF EXISTS folio_ins ON folio_items;
+CREATE POLICY folio_ins ON folio_items FOR INSERT TO authenticated
+  WITH CHECK (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager','receptionist','cashier') AND amount > 0 AND NOT taxed);
+
+CREATE OR REPLACE FUNCTION void_room_credit() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE b RECORD; v_left NUMERIC; v_amt NUMERIC;
+BEGIN
+  SELECT x.* INTO b FROM bills x JOIN stays s ON s.id = x.stay_id AND s.status = 'open'
+   WHERE x.order_id = NEW.order_id AND x.tenant_id = NEW.tenant_id AND x.payment_method = 'room' ORDER BY x.created_at DESC LIMIT 1;
+  IF NOT FOUND THEN RETURN NEW; END IF;
+  PERFORM 1 FROM stays WHERE id = b.stay_id FOR UPDATE;
+  SELECT COALESCE(SUM(amount), 0) INTO v_left FROM folio_items
+   WHERE stay_id = b.stay_id AND taxed AND description IN ('Restaurant ' || b.bill_number, 'Reversal ' || b.bill_number);
+  IF NEW.type = 'order_void' THEN v_amt := v_left;
+  ELSIF NEW.type = 'refund' THEN v_amt := NEW.amount;
+  ELSE SELECT round(b.total * price * quantity / NULLIF(b.subtotal, 0), 2) INTO v_amt FROM order_items WHERE id = NEW.order_item_id AND order_id = NEW.order_id;
+  END IF;
+  v_amt := LEAST(COALESCE(v_amt, 0), v_left);
+  IF v_amt > 0 THEN
+    INSERT INTO folio_items (tenant_id, stay_id, kind, description, amount, taxed)
+    VALUES (NEW.tenant_id, b.stay_id, 'charge', 'Reversal ' || b.bill_number, -v_amt, true);
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_void_room_credit ON voids;
+CREATE TRIGGER trg_void_room_credit AFTER INSERT ON voids FOR EACH ROW EXECUTE FUNCTION void_room_credit();
+
+CREATE OR REPLACE FUNCTION stay_bill(p_stay UUID) RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE s stays; t tenants; lv JSONB; v_levies JSONB := '[]'; v_nights INT; v_charges NUMERIC; v_paid NUMERIC;
+  v_sub NUMERIC; v_scr NUMERIC := 0; v_sc NUMERIC; v_run NUMERIC; v_amt NUMERIC; v_rate NUMERIC := 0; v_vat NUMERIC := 0; v_total NUMERIC; v_pre NUMERIC;
+BEGIN
+  SELECT * INTO s FROM stays WHERE id = p_stay AND tenant_id = get_tenant_id();
+  IF NOT FOUND THEN RAISE EXCEPTION 'Stay not found'; END IF;
+  IF s.status = 'closed' AND s.bill IS NOT NULL THEN RETURN s.bill; END IF;
+  SELECT * INTO t FROM tenants WHERE id = s.tenant_id;
+  v_nights := GREATEST(1, (COALESCE(s.check_out, now()) AT TIME ZONE 'Asia/Colombo')::date - (s.check_in AT TIME ZONE 'Asia/Colombo')::date);
+  SELECT COALESCE(SUM(amount) FILTER (WHERE kind = 'charge' AND NOT taxed), 0), COALESCE(SUM(amount) FILTER (WHERE kind = 'charge' AND taxed), 0), COALESCE(SUM(amount) FILTER (WHERE kind = 'payment'), 0)
+    INTO v_charges, v_pre, v_paid FROM folio_items WHERE stay_id = s.id;
+  v_sub := s.rate * v_nights + v_charges;
+  IF t.service_charge_enabled IS DISTINCT FROM false AND t.service_charge > 0 AND t.service_charge <= 100 THEN v_scr := t.service_charge; END IF;
+  v_sc := round(v_sub * v_scr / 100, 2);
+  v_run := v_sub + v_sc;
+  FOR lv IN SELECT * FROM jsonb_array_elements(COALESCE(to_jsonb(t.extra_levies), '[]'::jsonb)) LOOP
+    CONTINUE WHEN COALESCE((lv->>'rate')::numeric, 0) <= 0 OR lv->>'enabled' = 'false';
+    v_amt := round((CASE WHEN lv->>'compound' = 'false' THEN v_sub + v_sc ELSE v_run END) * (lv->>'rate')::numeric / 100, 2);
+    v_levies := v_levies || jsonb_build_object('name', COALESCE(lv->>'name', 'Levy'), 'rate', (lv->>'rate')::numeric, 'amount', v_amt);
+    v_run := v_run + v_amt;
+  END LOOP;
+  v_total := v_run;
+  IF t.vat_enabled AND COALESCE(t.tax_rate, 0) > 0 THEN
+    v_rate := t.tax_rate;
+    IF t.prices_include_vat THEN v_vat := round(v_run - v_run / (1 + v_rate / 100), 2);
+    ELSE v_vat := round(v_run * v_rate / 100, 2); v_total := v_run + v_vat; END IF;
+  END IF;
+  v_total := v_total + v_pre;
+  RETURN jsonb_build_object('nights', v_nights, 'room', s.rate * v_nights, 'sc_rate', v_scr, 'sc', v_sc, 'levies', v_levies,
+    'vat_rate', v_rate, 'vat', v_vat, 'total', v_total, 'paid', v_paid, 'taxable', v_sub, 'vat_incl', COALESCE(t.prices_include_vat, false));
+END $$;
