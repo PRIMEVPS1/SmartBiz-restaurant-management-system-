@@ -4,6 +4,7 @@ import toast from 'react-hot-toast'
 import { supabase } from '../lib/supabase'
 import { useStore } from '../store/useStore'
 import { useTr } from '../lib/tr'
+import FolioPrint from '../components/FolioPrint'
 
 const day = d => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' })
 const nights = s => Math.max(1, Math.round((new Date(day(Date.now())) - new Date(day(s.check_in))) / 864e5))
@@ -19,6 +20,9 @@ export default function FrontDeskPage() {
   const [sel, setSel] = useState(null)
   const [f, setF] = useState({})
   const [busy, setBusy] = useState(false)
+  const [bills, setBills] = useState({})
+  const [past, setPast] = useState([])
+  const [doc, setDoc] = useState(null)
 
   async function load() {
     const [a, b, c] = await Promise.all([
@@ -28,7 +32,12 @@ export default function FrontDeskPage() {
     ])
     const err = a.error || b.error || c.error
     if (err) return toast.error(err.message)
-    setRooms(a.data); setStays(b.data); setRes(c.data)
+    const old = await supabase.from('stays').select('*, folio_items(*)').eq('tenant_id', tenant.id).eq('status', 'closed').order('check_out', { ascending: false }).limit(10)
+    const got = await Promise.all(b.data.map(x => supabase.rpc('stay_bill', { p_stay: x.id })))
+    const bad = old.error || got.find(g => g.error)?.error
+    if (bad) toast.error(bad.message)
+    setBills(Object.fromEntries(b.data.map((x, i) => [x.id, got[i].data])))
+    setPast(old.data || []); setRooms(a.data); setStays(b.data); setRes(c.data)
   }
   useEffect(() => { if (tenant?.id) load() }, [tenant?.id])
 
@@ -42,9 +51,9 @@ export default function FrontDeskPage() {
 
   const room = rooms.find(r => r.id === sel)
   const stay = stays.find(s => s.room_id === sel)
-  const sum = k => (stay?.folio_items || []).filter(i => i.kind === k).reduce((t, i) => t + Number(i.amount), 0)
-  const total = stay ? nights(stay) * Number(stay.rate) + sum('charge') : 0
-  const balance = total - sum('payment')
+  const bill = stay && bills[stay.id]
+  const total = bill?.total ?? 0
+  const balance = bill ? bill.total - bill.paid : 0
   const input = (k, ph, type = 'text') => <input className="mn-input" type={type} placeholder={ph} value={f[k] ?? ''} onChange={e => setF(x => ({ ...x, [k]: e.target.value }))} />
 
   function checkIn() {
@@ -77,6 +86,9 @@ export default function FrontDeskPage() {
           <div>{day(stay.check_in)} → {stay.expected_out || '—'}</div>
           <div>{nights(stay)} × {rs(stay.rate)} = <b>{rs(nights(stay) * stay.rate)}</b></div>
           {(stay.folio_items || []).map(i => <div key={i.id}>{i.kind === 'payment' ? `✓ ${i.method}` : '+'} {i.description} <b>{rs(i.amount)}</b></div>)}
+          {bill?.sc > 0 && <div>Service charge {bill.sc_rate}% <b>{rs(bill.sc)}</b></div>}
+          {bill?.levies.map(l => <div key={l.name}>{l.name} {l.rate}% <b>{rs(l.amount)}</b></div>)}
+          {bill?.vat > 0 && <div>VAT {bill.vat_rate}% <b>{rs(bill.vat)}</b></div>}
           <h3>{L('Total', 'මුළු එකතුව', 'மொத்தம்')} {rs(total)} · {L('Balance', 'ඉතිරිය', 'நிலுவை')} {rs(balance)}</h3>
           {input('desc', L('Description (laundry, minibar...)', 'විස්තරය (laundry, minibar...)', 'விவரம்'))}
           {input('amt', L('Amount', 'ගාණ', 'தொகை'), 'number')}
@@ -85,7 +97,8 @@ export default function FrontDeskPage() {
           </select>
           <button className="btn btn-ghost" disabled={busy} onClick={() => add('charge')}>+ {L('Add charge', 'ගාස්තුවක් එකතු කරන්න', 'கட்டணம் சேர்')}</button>
           <button className="btn btn-ghost" disabled={busy} onClick={() => add('payment')}>💵 {L('Take payment / advance', 'ගෙවීමක් / advance ගන්න', 'பணம் பெறு')}</button>
-          <button className="btn btn-primary" disabled={busy || balance > 0.009} onClick={checkOut}>Check-out</button>
+          <button className="btn btn-primary" disabled={busy || !bill || balance > 0.009} onClick={checkOut}>Check-out</button>
+          <button className="btn btn-ghost" disabled={!bill} onClick={() => setDoc({ stay, bill })}>🖨 {L('Print bill', 'බිල print කරන්න', 'பில் அச்சிடு')}</button>
         </div>
       )}
 
@@ -113,6 +126,13 @@ export default function FrontDeskPage() {
           ✓ {room.number} — {L('Mark as ready', 'ලෑස්තියි කියලා දාන්න', 'தயார் எனக் குறி')}
         </button>
       )}
+      {past.length > 0 && (
+        <details>
+          <summary>{L('Recent check-outs', 'මෑත check-outs', 'சமீபத்திய செக்-அவுட்கள்')}</summary>
+          {past.map(p => <button key={p.id} className="btn btn-ghost" disabled={!p.bill} onClick={() => setDoc({ stay: p, bill: p.bill })}>🖨 {rooms.find(r => r.id === p.room_id)?.number} · {p.guest_name} · {rs(p.total)}</button>)}
+        </details>
+      )}
+      {doc && <FolioPrint tenant={tenant} stay={doc.stay} bill={doc.bill} room={rooms.find(r => r.id === doc.stay.room_id)} onDone={() => setDoc(null)} />}
     </div>
   )
 }
