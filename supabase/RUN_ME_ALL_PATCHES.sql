@@ -1444,7 +1444,7 @@ BEGIN
   LOOP EXECUTE format('ALTER TABLE bills DROP CONSTRAINT %I', c.conname); END LOOP;
 END $$;
 ALTER TABLE bills ADD CONSTRAINT bills_payment_method_check
-  CHECK (payment_method IN ('cash','card','mobile','split','qr','bank','rider'));
+  CHECK (payment_method IN ('cash','card','mobile','split','qr','bank','rider','room'));
 
 
 -- ################################################################################
@@ -1722,3 +1722,22 @@ BEGIN
 END $$;
 DROP TRIGGER IF EXISTS trg_event_pay ON event_payments;
 CREATE TRIGGER trg_event_pay BEFORE INSERT ON event_payments FOR EACH ROW EXECUTE FUNCTION event_pay_guard();
+
+-- ===== PATCH 29: attendance + payroll =====
+CREATE TABLE IF NOT EXISTS attendance (
+  tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE, staff_id UUID NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  day DATE NOT NULL, status TEXT NOT NULL CHECK (status IN ('present','half','leave','absent')), PRIMARY KEY (staff_id, day));
+CREATE TABLE IF NOT EXISTS payroll (
+  tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE, staff_id UUID NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  month TEXT NOT NULL, basic NUMERIC(12,2) NOT NULL DEFAULT 0, allowance NUMERIC(12,2) NOT NULL DEFAULT 0, ot NUMERIC(12,2) NOT NULL DEFAULT 0,
+  nopay NUMERIC(12,2) NOT NULL DEFAULT 0, advance NUMERIC(12,2) NOT NULL DEFAULT 0, epf BOOLEAN NOT NULL DEFAULT true, PRIMARY KEY (staff_id, month));
+ALTER TABLE attendance ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payroll ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS attendance_all ON attendance;
+CREATE POLICY attendance_all ON attendance FOR ALL TO authenticated
+  USING (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager'))
+  WITH CHECK (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager') AND EXISTS (SELECT 1 FROM staff x WHERE x.id = staff_id AND x.tenant_id = attendance.tenant_id));
+DROP POLICY IF EXISTS payroll_all ON payroll;
+CREATE POLICY payroll_all ON payroll FOR ALL TO authenticated
+  USING (tenant_id = get_tenant_id() AND my_role() = 'owner')
+  WITH CHECK (tenant_id = get_tenant_id() AND my_role() = 'owner' AND EXISTS (SELECT 1 FROM staff x WHERE x.id = staff_id AND x.tenant_id = payroll.tenant_id));
