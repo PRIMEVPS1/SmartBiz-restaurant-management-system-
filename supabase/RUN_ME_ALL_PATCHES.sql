@@ -1580,3 +1580,53 @@ BEGIN
   UPDATE reservations SET status = 'checked_out' WHERE id = s.reservation_id;
   RETURN (b->>'total')::numeric;
 END $$;
+
+-- ===== PATCH 26: charge a restaurant bill to a room =====
+ALTER TABLE folio_items ADD COLUMN IF NOT EXISTS taxed BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE bills ADD COLUMN IF NOT EXISTS stay_id UUID REFERENCES stays(id) ON DELETE SET NULL;
+ALTER TABLE bills DROP CONSTRAINT IF EXISTS bills_payment_method_check;
+ALTER TABLE bills ADD CONSTRAINT bills_payment_method_check
+  CHECK (payment_method IN ('cash','card','mobile','split','qr','bank','rider','room'));
+CREATE OR REPLACE FUNCTION stay_bill(p_stay UUID) RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE s stays; t tenants; lv JSONB; v_levies JSONB := '[]'; v_nights INT; v_charges NUMERIC; v_paid NUMERIC;
+  v_sub NUMERIC; v_scr NUMERIC := 0; v_sc NUMERIC; v_run NUMERIC; v_amt NUMERIC; v_rate NUMERIC := 0; v_vat NUMERIC := 0; v_total NUMERIC; v_pre NUMERIC;
+BEGIN
+  SELECT * INTO s FROM stays WHERE id = p_stay AND tenant_id = get_tenant_id();
+  IF NOT FOUND THEN RAISE EXCEPTION 'Stay not found'; END IF;
+  IF s.status = 'closed' AND s.bill IS NOT NULL THEN RETURN s.bill; END IF;
+  SELECT * INTO t FROM tenants WHERE id = s.tenant_id;
+  v_nights := GREATEST(1, (COALESCE(s.check_out, now()) AT TIME ZONE 'Asia/Colombo')::date - (s.check_in AT TIME ZONE 'Asia/Colombo')::date);
+  SELECT COALESCE(SUM(amount) FILTER (WHERE kind = 'charge' AND NOT taxed), 0), COALESCE(SUM(amount) FILTER (WHERE kind = 'charge' AND taxed), 0), COALESCE(SUM(amount) FILTER (WHERE kind = 'payment'), 0)
+    INTO v_charges, v_pre, v_paid FROM folio_items WHERE stay_id = s.id;
+  v_sub := s.rate * v_nights + v_charges;
+  IF t.service_charge_enabled IS DISTINCT FROM false AND t.service_charge > 0 AND t.service_charge <= 100 THEN v_scr := t.service_charge; END IF;
+  v_sc := round(v_sub * v_scr / 100, 2);
+  v_run := v_sub + v_sc;
+  FOR lv IN SELECT * FROM jsonb_array_elements(COALESCE(to_jsonb(t.extra_levies), '[]'::jsonb)) LOOP
+    CONTINUE WHEN COALESCE((lv->>'rate')::numeric, 0) <= 0 OR lv->>'enabled' = 'false';
+    v_amt := round((CASE WHEN lv->>'compound' = 'false' THEN v_sub + v_sc ELSE v_run END) * (lv->>'rate')::numeric / 100, 2);
+    v_levies := v_levies || jsonb_build_object('name', COALESCE(lv->>'name', 'Levy'), 'rate', (lv->>'rate')::numeric, 'amount', v_amt);
+    v_run := v_run + v_amt;
+  END LOOP;
+  v_total := v_run;
+  IF t.vat_enabled AND COALESCE(t.tax_rate, 0) > 0 THEN
+    v_rate := t.tax_rate;
+    IF t.prices_include_vat THEN v_vat := round(v_run - v_run / (1 + v_rate / 100), 2);
+    ELSE v_vat := round(v_run * v_rate / 100, 2); v_total := v_run + v_vat; END IF;
+  END IF;
+  v_total := v_total + v_pre;
+  RETURN jsonb_build_object('nights', v_nights, 'room', s.rate * v_nights, 'sc_rate', v_scr, 'sc', v_sc, 'levies', v_levies,
+    'vat_rate', v_rate, 'vat', v_vat, 'total', v_total, 'paid', v_paid);
+END $$;
+
+CREATE OR REPLACE FUNCTION bill_to_room() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NEW.payment_method = 'room' THEN
+    IF NEW.stay_id IS NULL THEN RAISE EXCEPTION 'Choose a room'; END IF;
+    INSERT INTO folio_items (tenant_id, stay_id, kind, description, amount, taxed)
+    VALUES (NEW.tenant_id, NEW.stay_id, 'charge', 'Restaurant ' || NEW.bill_number, NEW.total + COALESCE(NEW.tip, 0), true);
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_bill_to_room ON bills;
+CREATE TRIGGER trg_bill_to_room AFTER INSERT ON bills FOR EACH ROW EXECUTE FUNCTION bill_to_room();

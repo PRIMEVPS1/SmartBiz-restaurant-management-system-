@@ -11,7 +11,7 @@ import { calcTotals, vatOn, fxLines, serviceRate, corkageAmount } from '../lib/p
 import { consumeByRecipe } from '../lib/inventoryEngine'
 import { agentAlive, agentPrint } from '../lib/printAgent'
 import toast from 'react-hot-toast'
-import { ArrowLeft, Search, ShoppingCart, ChefHat, Banknote, CreditCard, Smartphone, Landmark, Bike, Printer, Scissors, Scale, CheckCircle2, Minus, Plus, ChevronUp, Clock } from 'lucide-react'
+import { ArrowLeft, Search, ShoppingCart, ChefHat, Banknote, CreditCard, Smartphone, Landmark, Bike, Printer, Scissors, Scale, CheckCircle2, Minus, Plus, ChevronUp, Clock, BedDouble } from 'lucide-react'
 import { useI18n } from '../lib/i18n'
 import { useTr } from '../lib/tr'
 import './BillingPage.css'
@@ -21,6 +21,7 @@ const PAY_METHODS = [
   { k:'card',   Icon: CreditCard, tk:'pos.card',   label:'Card'   },
   { k:'mobile', Icon: Smartphone, tk:'pos.mobile', label:'QR / Mobile' },
   { k:'bank',   Icon: Landmark,   tk:'pos.bank',   label:'Bank'   },
+  { k:'room',   Icon: BedDouble,  tk:'pos.room',   label:'Charge to room' },
   { k:'rider',  Icon: Bike,       tk:'pos.rider',  label:'Cash on delivery' },   // only for online delivery orders paid in cash to the rider
 ]
 
@@ -40,6 +41,12 @@ export default function BillingPage() {
   const [cart,       setCart]      = useState([])
   const [search,     setSearch]    = useState('')
   const [payMethod,  setPayMethod] = useState('cash')
+  const [openStays, setOpenStays] = useState([])
+  const [stayId, setStayId] = useState('')
+  useEffect(() => {
+    if (!tenant?.id) return
+    supabase.from('stays').select('id, guest_name, rooms(number)').eq('tenant_id', tenant.id).eq('status', 'open').then(({ data }) => setOpenStays(data || []))
+  }, [tenant?.id])
   const [tip,        setTip]       = useState('')
   const [payRef,     setPayRef]    = useState('')
   const [cashGiven,  setCashGiven] = useState('')
@@ -300,6 +307,7 @@ export default function BillingPage() {
 
   async function settleBill() {
     if (!order) return
+    if (payMethod === 'room' && !stayId) { toast.error('Choose a room'); return }
     try {
       const bill = {
         id: crypto.randomUUID(), tenant_id: tenant.id, order_id: order.id,
@@ -316,7 +324,11 @@ export default function BillingPage() {
         cashier_id: staff?.id, paid_at: new Date().toISOString(),
         synced: false, created_at: new Date().toISOString(),
       }
-      await offlineWrite('bills', 'INSERT', bill, 'bills')
+      if (payMethod === 'room') {
+        const { synced, payments, ...row } = bill
+        const { error } = await supabase.from('bills').insert({ ...row, stay_id: stayId })
+        if (error) { toast.error(error.message); return }
+      } else await offlineWrite('bills', 'INSERT', bill, 'bills')
       if (payMethod === 'cash') await recordCashSale(total + tipN, bill.bill_number)
       const updated = { ...order, status: 'billed', updated_at: new Date().toISOString() }
       await offlineWrite('orders', 'UPDATE', updated, 'orders')
@@ -595,13 +607,19 @@ export default function BillingPage() {
 
           <div className="pay-label">{t('pos.payMethod')}</div>
           <div className="pay-methods">
-            {PAY_METHODS.filter(p => p.k !== 'rider' || riderCash).map(p => (
+            {PAY_METHODS.filter(p => (p.k !== 'rider' || riderCash) && (p.k !== 'room' || openStays.length > 0)).map(p => (
               <button key={p.k} className={`pay-btn ${payMethod === p.k ? 'active' : ''}`} onClick={() => setPayMethod(p.k)}>
                 <p.Icon size={22} /><span>{t(p.tk)}</span>
               </button>
             ))}
           </div>
 
+            {payMethod === 'room' && (
+              <select className="mn-input" value={stayId} onChange={e => setStayId(e.target.value)}>
+                <option value="">— Room —</option>
+                {openStays.map(x => <option key={x.id} value={x.id}>{x.rooms?.number} · {x.guest_name}</option>)}
+              </select>
+            )}
           {payMethod === 'cash' && (
             <>
               <div className="bs-row"><span>{t('pos.cashGiven')}</span>
@@ -619,7 +637,7 @@ export default function BillingPage() {
               {Number(cashGiven) > total + tipN && <div className="bs-row"><span>{t('pos.change')}</span><strong>Rs. {(Number(cashGiven) - total - tipN).toFixed(0)}</strong></div>}
             </>
           )}
-          {payMethod !== 'cash' && (
+          {payMethod !== 'cash' && payMethod !== 'room' && (
             <div className="bs-row"><span>{t('pos.ref')}</span>
               <input className="discount-input" style={{ width: 130 }} value={payRef} onChange={e => setPayRef(e.target.value)} placeholder={t('pos.optional')} />
             </div>
@@ -680,7 +698,7 @@ export default function BillingPage() {
                       <div className="mn-field">
                         <label>Payment</label>
                         <select className="mn-input" value={sp.method} onChange={e => updateSplit(sp.index, 'method', e.target.value)}>
-                          {PAY_METHODS.filter(p => p.k !== 'rider').map(p => <option key={p.k} value={p.k}>{p.icon} {p.label}</option>)}
+                          {PAY_METHODS.filter(p => p.k !== 'rider' && p.k !== 'room').map(p => <option key={p.k} value={p.k}>{p.icon} {p.label}</option>)}
                         </select>
                       </div>
                     </div>
