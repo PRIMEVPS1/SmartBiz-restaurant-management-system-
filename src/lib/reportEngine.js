@@ -10,7 +10,7 @@ const billTs = b => b.paid_at || b.created_at
 const byId = list => Object.fromEntries((list || []).map(x => [x.id, x]))
 const sum = (rows, f) => r2(rows.reduce((s, r) => s + n(f(r)), 0))
 
-export const METHOD_LABEL = { cash: 'Cash', card: 'Card', mobile: 'QR / Mobile', qr: 'QR', bank: 'Bank', rider: 'Cash on delivery (rider)', split: 'Split' }
+export const METHOD_LABEL = { cash: 'Cash', card: 'Card', mobile: 'QR / Mobile', qr: 'QR', bank: 'Bank', rider: 'Cash on delivery (rider)', split: 'Split', room: 'Charged to room' }
 const mLabel = m => METHOD_LABEL[m] || (m ? String(m) : 'Other')
 
 function orderTypeOf(o) {
@@ -226,7 +226,36 @@ export const REPORTS = [
   } },
 ]
 
-export const REPORT_GROUPS = ['Sales', 'Operations', 'Inventory', 'Guests']
+REPORTS.push(
+  { id: 'occupancy', group: 'Hotel', title: 'Occupancy, ADR & RevPAR', needs: ['stays', 'rooms'], build: ({ stays, rooms }, range) => {
+      const count = (rooms || []).length, rows = []
+      const next = d => { const x = new Date(d); x.setDate(x.getDate() + 1); return x }
+      const today = dayKey(Date.now())
+      for (let d = new Date(range.start); d < range.end && dayKey(d) <= today; d = next(d)) {
+        const k = dayKey(d)
+        const inHouse = (stays || []).filter(s => {
+          const a = dayKey(s.check_in), out = dayKey(s.check_out || Date.now()), b = out > a ? out : dayKey(next(s.check_in))
+          return a <= k && k < b
+        })
+        const revenue = sum(inHouse, s => s.rate), sold = inHouse.length
+        rows.push({ date: k, rooms: count, sold, occ: count ? r2(sold * 100 / count) : 0, revenue, adr: sold ? r2(revenue / sold) : 0, revpar: count ? r2(revenue / count) : 0 })
+      }
+      const columns = [{ key: 'date', label: 'Date', type: 'date' }, { key: 'rooms', label: 'Rooms', type: 'int' }, { key: 'sold', label: 'Occupied', type: 'int' },
+        { key: 'occ', label: 'Occupancy', type: 'pct' }, { key: 'revenue', label: 'Room revenue (before tax)', type: 'money' }, { key: 'adr', label: 'ADR', type: 'money' }, { key: 'revpar', label: 'RevPAR', type: 'money' }]
+      const sold = sum(rows, r => r.sold), revenue = sum(rows, r => r.revenue), avail = count * rows.length
+      return { columns, rows, totals: { sold, revenue, occ: avail ? r2(sold * 100 / avail) : 0, adr: sold ? r2(revenue / sold) : 0, revpar: avail ? r2(revenue / avail) : 0 } }
+  } },
+  { id: 'checkouts', group: 'Hotel', title: 'Room check-outs', needs: ['checkouts', 'rooms'], build: ({ checkouts, rooms }) => {
+      const rm = byId(rooms)
+      const rows = (checkouts || []).map(s => ({ date: s.check_out, room: String(rm[s.room_id]?.number || '—'), guest: s.guest_name, nights: n(s.bill?.nights),
+        rent: n(s.bill?.room), service: n(s.bill?.sc), tax: n(s.bill?.vat), total: n(s.total) }))
+      const columns = [{ key: 'date', label: 'Check-out', type: 'datetime' }, { key: 'room', label: 'Room', type: 'text' }, { key: 'guest', label: 'Guest', type: 'text' }, { key: 'nights', label: 'Nights', type: 'int' },
+        { key: 'rent', label: 'Room rent', type: 'money' }, { key: 'service', label: 'Service charge', type: 'money' }, { key: 'tax', label: 'VAT', type: 'money' }, { key: 'total', label: 'Bill total (incl. restaurant)', type: 'money' }]
+      return { columns, rows, totals: totalsOf(rows, columns) }
+  } },
+)
+
+export const REPORT_GROUPS = ['Sales', 'Operations', 'Inventory', 'Guests', 'Hotel']
 export const getReport = id => REPORTS.find(r => r.id === id)
 
 // ── display / export helpers ──

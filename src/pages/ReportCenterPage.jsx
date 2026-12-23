@@ -77,6 +77,8 @@ async function loadData(needs, range, tid) {
   if (has('reservations')) D.reservations = await fetchAll(() => q('reservations').gte('date_from', s).lt('date_from', e).order('date_from'))
   if (has('tables')) D.tables = await fetchAll(() => q('restaurant_tables', 'id,number'))
   if (has('rooms')) D.rooms = await fetchAll(() => q('rooms'))
+  if (has('stays')) D.stays = await fetchAll(() => q('stays').lt('check_in', e).or(`check_out.is.null,check_out.gte.${s}`).order('check_in'))
+  if (has('checkouts')) D.checkouts = await fetchAll(() => q('stays').eq('status', 'closed').gte('check_out', s).lt('check_out', e).order('check_out'))
   if (has('customers')) D.customers = await fetchAll(() => q('customers'))
   return D
 }
@@ -104,7 +106,7 @@ export default function ReportCenterPage() {
     try {
       const range = rangeFor(preset, from, to)
       const data = await loadData(def.needs, range, tenant.id)
-      const report = def.build(data)
+      const report = def.build(data, range)
       setRes({
         id: def.id, report,
         meta: { tenant: tenant.name || 'SmartBiz', title: def.title, period: def.snapshot ? `As at ${ymd(new Date())}` : range.label, generated: new Date().toLocaleString() },
