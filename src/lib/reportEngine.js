@@ -255,6 +255,23 @@ REPORTS.push(
   } },
 )
 
+REPORTS.push(
+  { id: 'food_cost', group: 'Inventory', title: 'Food cost %', needs: ['bills', 'invLog', 'inventory'], build: ({ bills, invLog, inventory }) => {
+      const item = byId(inventory), days = {}
+      const at = k => (days[k] = days[k] || { date: k, sales: 0, used: 0, waste: 0 })
+      ;(bills || []).forEach(b => { at(dayKey(billTs(b))).sales += n(b.subtotal) - n(b.discount) })
+      ;(invLog || []).filter(l => ['sale', 'out', 'waste'].includes(l.type)).forEach(l => {
+        at(dayKey(l.created_at))[l.type === 'waste' ? 'waste' : 'used'] += Math.abs(n(l.quantity)) * n(item[l.item_id]?.cost_per_unit)
+      })
+      const pct = r => r.sales > 0 ? r2((r.used + r.waste) * 100 / r.sales) : 0
+      const rows = Object.values(days).sort((a, b) => a.date.localeCompare(b.date)).map(r => ({ date: r.date, sales: r2(r.sales), used: r2(r.used), waste: r2(r.waste), pct: pct(r) }))
+      const columns = [{ key: 'date', label: 'Date', type: 'date' }, { key: 'sales', label: 'Net sales', type: 'money' }, { key: 'used', label: 'Stock used (cost)', type: 'money' },
+        { key: 'waste', label: 'Wastage (cost)', type: 'money' }, { key: 'pct', label: 'Food cost %', type: 'pct' }]
+      const t = { sales: sum(rows, r => r.sales), used: sum(rows, r => r.used), waste: sum(rows, r => r.waste) }
+      return { columns, rows, totals: { ...t, pct: pct(t) } }
+  } },
+)
+
 export const REPORT_GROUPS = ['Sales', 'Operations', 'Inventory', 'Guests', 'Hotel']
 export const getReport = id => REPORTS.find(r => r.id === id)
 

@@ -43,7 +43,7 @@ export function featuresMap(set) {
 
 export function moduleForPath(pathname) {
   const seg = (pathname || '').split('/')[1] || ''
-  const alias = { 'print-station': 'kitchen', 'online-orders': 'online', 'report-center': 'reports', 'front-desk': 'rooms', 'purchasing': 'inventory' }
+  const alias = { 'print-station': 'kitchen', 'online-orders': 'online', 'report-center': 'reports', 'front-desk': 'rooms', 'purchasing': 'inventory', 'banquet': 'reservations' }
   const key = alias[seg] || seg
   return MODULES.find(m => m.key === key)?.key || null
 }

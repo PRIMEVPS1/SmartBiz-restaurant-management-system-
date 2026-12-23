@@ -1674,3 +1674,51 @@ BEGIN
   RETURN v_total;
 END $$;
 GRANT EXECUTE ON FUNCTION receive_purchase(UUID, JSONB, TEXT) TO authenticated;
+
+-- ===== PATCH 28: banquet / events =====
+CREATE TABLE IF NOT EXISTS events (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  hall TEXT NOT NULL, event_date DATE NOT NULL, session TEXT NOT NULL CHECK (session IN ('day','night','full')),
+  customer TEXT NOT NULL, phone TEXT, guests INT DEFAULT 0, total NUMERIC(14,2) NOT NULL CHECK (total >= 0),
+  notes TEXT, status TEXT NOT NULL DEFAULT 'booked' CHECK (status IN ('booked','done','cancelled')), created_at TIMESTAMPTZ DEFAULT now());
+CREATE TABLE IF NOT EXISTS event_payments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE, amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+  method TEXT NOT NULL DEFAULT 'cash', created_at TIMESTAMPTZ DEFAULT now());
+ALTER TABLE events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE event_payments ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS events_all ON events;
+CREATE POLICY events_all ON events FOR ALL TO authenticated
+  USING (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager','receptionist','cashier'))
+  WITH CHECK (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager','receptionist','cashier'));
+DROP POLICY IF EXISTS event_pay_sel ON event_payments;
+CREATE POLICY event_pay_sel ON event_payments FOR SELECT TO authenticated USING (tenant_id = get_tenant_id());
+DROP POLICY IF EXISTS event_pay_ins ON event_payments;
+CREATE POLICY event_pay_ins ON event_payments FOR INSERT TO authenticated
+  WITH CHECK (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager','receptionist','cashier'));
+
+CREATE OR REPLACE FUNCTION event_clash() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext(NEW.tenant_id::text || NEW.event_date::text));
+  IF NEW.status <> 'cancelled' AND EXISTS (SELECT 1 FROM events e WHERE e.id <> NEW.id AND e.tenant_id = NEW.tenant_id
+      AND e.status <> 'cancelled' AND e.event_date = NEW.event_date AND lower(trim(e.hall)) = lower(trim(NEW.hall))
+      AND (e.session = NEW.session OR 'full' IN (e.session, NEW.session)))
+  THEN RAISE EXCEPTION 'Hall is already booked for that time'; END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_event_clash ON events;
+CREATE TRIGGER trg_event_clash BEFORE INSERT OR UPDATE ON events FOR EACH ROW EXECUTE FUNCTION event_clash();
+
+CREATE OR REPLACE FUNCTION event_pay_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  PERFORM 1 FROM events WHERE id = NEW.event_id AND tenant_id = NEW.tenant_id AND status <> 'cancelled';
+  IF NOT FOUND THEN RAISE EXCEPTION 'Booking not found or cancelled'; END IF;
+  IF NEW.method = 'cash' THEN
+    INSERT INTO cash_movements (tenant_id, shift_id, type, amount, reason)
+    SELECT NEW.tenant_id, id, 'sale', NEW.amount, 'Banquet payment' FROM cash_shifts
+    WHERE tenant_id = NEW.tenant_id AND status = 'open' ORDER BY opened_at DESC LIMIT 1;
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_event_pay ON event_payments;
+CREATE TRIGGER trg_event_pay BEFORE INSERT ON event_payments FOR EACH ROW EXECUTE FUNCTION event_pay_guard();

@@ -13,6 +13,7 @@ export const ROLE_ACCESS = {
   '/pos':          ['owner', 'manager', 'cashier', 'waiter'],
   '/front-desk':   ['owner', 'manager', 'receptionist', 'cashier'],
   '/purchasing':   ['owner', 'manager'],
+  '/banquet':      ['owner', 'manager', 'receptionist', 'cashier'],
   '/rooms':        ['owner', 'manager', 'receptionist'],
   '/reservations': ['owner', 'manager', 'cashier', 'waiter', 'receptionist'],
   '/menu':         ['owner', 'manager'],
