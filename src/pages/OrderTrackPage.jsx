@@ -116,7 +116,7 @@ export default function OrderTrackPage() {
             {stage < 3 && <p className="oo-track-sub">{L('Estimated time', 'ඇස්තමේන්තු කාලය', 'மதிப்பிடப்பட்ட நேரம்')}: ~{o.prep_min} {L('min', 'මිනි.', 'நிமி.')}</p>}
             <ol className="oo-steps">
               {steps.map((s, i) => (
-                <li key={i} className={i < stage ? 'done' : i === stage ? 'now' : ''}><span className="oo-dot"><s.Icon size={20} /></span><span>{s.t}</span></li>
+                <li key={i} className={i < stage || stage >= 3 ? 'done' : i === stage ? 'now' : ''}><span className="oo-dot"><s.Icon size={20} /></span><span>{s.t}</span></li>
               ))}
             </ol>
           </>
