@@ -7,6 +7,7 @@ import LanguageSwitcher from '../components/LanguageSwitcher'
 import { useTr } from '../lib/tr'
 import { getMyOrders, addMyOrder, clearMyOrders, orderStatus } from '../lib/myOrders'
 import './OnlineOrder.css'
+import PoweredBy from '../components/PoweredBy'
 
 export default function MyOrdersPage() {
   const { slug } = useParams()
@@ -84,6 +85,7 @@ export default function MyOrdersPage() {
             <button onClick={recover}>{L('Find', 'හොයන්න', 'தேடு')}</button>
           </div>
         </details>
+        <PoweredBy />
       </div>
     </div>
   )

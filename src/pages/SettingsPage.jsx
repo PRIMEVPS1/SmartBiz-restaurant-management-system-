@@ -9,6 +9,7 @@ import { INV_MODES } from '../lib/inventoryEngine'
 import { calcTotals, fxLines } from '../lib/pricing'
 import { useI18n } from '../lib/i18n'
 import { useTr } from '../lib/tr'
+import PosterButton from '../components/PosterButton'
 import { enabledModules } from '../lib/features'
 
 const CURRENCIES = ['LKR', 'USD', 'EUR', 'GBP', 'INR']
@@ -484,6 +485,7 @@ export default function SettingsPage() {
                     <input className="mn-input" readOnly style={{ flex: 1, minWidth: 200 }} value={`${window.location.origin}/order/${form.slug}`} />
                     <button type="button" className="btn btn-ghost" onClick={() => { navigator.clipboard?.writeText(`${window.location.origin}/order/${form.slug}`); toast.success(L('Link copied', 'Link එක copy කළා', 'இணைப்பு நகலெடுக்கப்பட்டது')) }}><Copy size={16} /> {L('Copy', 'Copy', 'நகல்')}</button>
                     <a className="btn btn-ghost" href={`/order/${form.slug}`} target="_blank" rel="noreferrer"><ExternalLink size={16} /> {L('Open', 'විවෘත කරන්න', 'திற')}</a>
+                    <PosterButton name={form.name} logo={tenant?.logo_url} slug={form.slug} />
                   </div>
                 </Field>
                 <div className="st-hint">💳 {L('Customers can pay cash, card machine at the door, bank transfer or QR pay (you check the payment before accepting). Automatic online card payment (PayHere etc.) needs a payment gateway account — later. Online orders always wait for your Accept (own alarm tone).', 'ගනුදෙනුකරුවන්ට cash, දොරකඩදී card machine, bank transfer හෝ QR pay කළ හැක (Accept කරන්න කලින් ගෙවීම ඔබ පරීක්ෂා කරන්න). ස්වයංක්‍රීය ඔන්ලයින් card ගෙවීමට (PayHere ආදිය) payment gateway ගිණුමක් ඕන — පසුව. ඔන්ලයින් ඇණවුම් සැමවිටම ඔබේ Accept එක බලා සිටී (වෙනම alarm tone එකක්).', 'வாடிக்கையாளர்கள் பணம், வாசலில் கார்டு, வங்கி பரிமாற்றம் அல்லது QR மூலம் செலுத்தலாம் (ஏற்கும் முன் நீங்கள் சரிபார்க்கவும்). தானியங்கி ஆன்லைன் கார்டு கட்டணத்துக்கு payment gateway கணக்கு தேவை — பின்னர். ஆன்லைன் ஆர்டர்கள் எப்போதும் உங்கள் Accept-க்காகக் காத்திருக்கும் (தனி அலாரம்).')}</div>

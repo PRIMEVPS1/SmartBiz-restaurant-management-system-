@@ -10,6 +10,7 @@ import { addMyOrder } from '../lib/myOrders'
 import { ringDoorbell, isAlarmReady, unlockAlarm } from '../lib/alarm'
 import SoftwareFeedback from '../components/SoftwareFeedback'
 import './OnlineOrder.css'
+import PoweredBy from '../components/PoweredBy'
 
 export default function OrderTrackPage() {
   const { token } = useParams()
@@ -152,6 +153,7 @@ export default function OrderTrackPage() {
         {stage >= 3 && o.sf_enabled !== false && (reviewDone || test) && <SoftwareFeedback key={test ? 't' : 'r'} order={o} token={token} test={test} onPayload={setLastPayload} />}
         {o.slug && <Link className="oo-back" to={`/order/${o.slug}/orders`}>🧾 {L('My orders', 'මගේ ඇණවුම්', 'என் ஆர்டர்கள்')}</Link>}
         {o.slug && <Link className="oo-back" to={`/order/${o.slug}`}>← {L('Back to menu', 'Menu එකට ආපසු', 'மெனுவுக்குத் திரும்பு')}</Link>}
+        <PoweredBy />
       </div>
     </div>
   )

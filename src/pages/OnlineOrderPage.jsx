@@ -8,6 +8,7 @@ import { addMyOrder } from '../lib/myOrders'
 import LanguageSwitcher from '../components/LanguageSwitcher'
 import { useTr } from '../lib/tr'
 import './OnlineOrder.css'
+import PoweredBy from '../components/PoweredBy'
 
 const KEY = 'smartbiz-online-customer'
 
@@ -326,6 +327,7 @@ export default function OnlineOrderPage() {
           </div>
         </div>
       )}
+      <PoweredBy />
     </div>
   )
 }
