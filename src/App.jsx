@@ -17,6 +17,7 @@ import PrintStationPage from './pages/PrintStationPage'
 import BillingPage      from './pages/BillingPage'
 import MenuPage         from './pages/MenuPage'
 import ModifiersPage    from './pages/ModifiersPage'
+import FrontDeskPage    from './pages/FrontDeskPage'
 import RoomsPage        from './pages/RoomsPage'
 import ReservationsPage from './pages/ReservationsPage'
 import InventoryPage    from './pages/InventoryPage'
@@ -178,7 +179,8 @@ export default function App() {
           <Route path="pos/:orderId"     element={<RoleRoute path="/pos"><BillingPage /></RoleRoute>} />
           <Route path="menu"             element={<RoleRoute path="/menu"><MenuPage /></RoleRoute>} />
           <Route path="modifiers"        element={<RoleRoute path="/modifiers"><ModifiersPage /></RoleRoute>} />
-          <Route path="rooms"            element={<RoleRoute path="/rooms"><RoomsPage /></RoleRoute>} />
+          <Route path="front-desk" element={<RoleRoute path="/front-desk"><FrontDeskPage /></RoleRoute>} />
+            <Route path="rooms"            element={<RoleRoute path="/rooms"><RoomsPage /></RoleRoute>} />
           <Route path="reservations"     element={<RoleRoute path="/reservations"><ReservationsPage /></RoleRoute>} />
           <Route path="inventory"        element={<RoleRoute path="/inventory"><InventoryPage /></RoleRoute>} />
           <Route path="staff"            element={<RoleRoute path="/staff"><StaffHRPage /></RoleRoute>} />

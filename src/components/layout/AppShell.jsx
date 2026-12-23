@@ -34,6 +34,7 @@ const NAV = [
   { path: '/print-station', Icon: Printer,         label: 'Print Station',    tk: 'nav.printStation', module: 'kitchen' },
   { path: '/pos',           Icon: Receipt,         label: 'Billing & POS',    tk: 'nav.pos' },
   { section: 'Hotel', sk: 'nav.sec.hotel' },
+  { path: '/front-desk',    Icon: BedDouble,       label: 'Front Desk', tk: 'nav.frontdesk', module: 'rooms' },
   { path: '/rooms',         Icon: BedDouble,       label: 'Rooms',            tk: 'nav.rooms' },
   { path: '/reservations',  Icon: CalendarDays,    label: 'Reservations',     tk: 'nav.reservations' },
   { section: 'Management', sk: 'nav.sec.management' },

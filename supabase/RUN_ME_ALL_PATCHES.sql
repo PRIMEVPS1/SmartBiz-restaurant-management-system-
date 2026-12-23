@@ -1470,3 +1470,66 @@ BEGIN
                             ORDER BY o.created_at DESC LIMIT 30) x), '[]'::jsonb);
 END $$;
 GRANT EXECUTE ON FUNCTION find_online_orders(TEXT, TEXT, TEXT) TO anon, authenticated;
+
+-- ===== PATCH 24: front desk (stays + room folio) =====
+CREATE TABLE IF NOT EXISTS stays (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  room_id UUID NOT NULL REFERENCES rooms(id), reservation_id UUID REFERENCES reservations(id) ON DELETE SET NULL,
+  guest_name TEXT NOT NULL, guest_phone TEXT, id_no TEXT, guests INT DEFAULT 1, rate NUMERIC(12,2) NOT NULL CHECK (rate >= 0),
+  check_in TIMESTAMPTZ NOT NULL DEFAULT now(), expected_out DATE, check_out TIMESTAMPTZ, total NUMERIC(12,2),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')));
+CREATE UNIQUE INDEX IF NOT EXISTS stays_one_open ON stays(room_id) WHERE status = 'open';
+CREATE TABLE IF NOT EXISTS folio_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  stay_id UUID NOT NULL REFERENCES stays(id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK (kind IN ('charge','payment')),
+  description TEXT, amount NUMERIC(12,2) NOT NULL CHECK (amount > 0), method TEXT, created_at TIMESTAMPTZ DEFAULT now());
+ALTER TABLE stays ENABLE ROW LEVEL SECURITY;
+ALTER TABLE folio_items ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS stays_sel ON stays;
+CREATE POLICY stays_sel ON stays FOR SELECT TO authenticated USING (tenant_id = get_tenant_id());
+DROP POLICY IF EXISTS stays_ins ON stays;
+CREATE POLICY stays_ins ON stays FOR INSERT TO authenticated WITH CHECK (tenant_id = get_tenant_id() AND status = 'open' AND my_role() IN ('owner','manager','receptionist','cashier'));
+DROP POLICY IF EXISTS folio_sel ON folio_items;
+CREATE POLICY folio_sel ON folio_items FOR SELECT TO authenticated USING (tenant_id = get_tenant_id());
+DROP POLICY IF EXISTS folio_ins ON folio_items;
+CREATE POLICY folio_ins ON folio_items FOR INSERT TO authenticated WITH CHECK (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager','receptionist','cashier'));
+
+CREATE OR REPLACE FUNCTION stay_check_in() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  UPDATE rooms SET status = 'occupied' WHERE id = NEW.room_id AND tenant_id = NEW.tenant_id AND status IN ('available','reserved');
+  IF NOT FOUND THEN RAISE EXCEPTION 'Room is not available'; END IF;
+  UPDATE reservations SET status = 'checked_in' WHERE id = NEW.reservation_id AND tenant_id = NEW.tenant_id;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_stay_check_in ON stays;
+CREATE TRIGGER trg_stay_check_in BEFORE INSERT ON stays FOR EACH ROW EXECUTE FUNCTION stay_check_in();
+
+CREATE OR REPLACE FUNCTION folio_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  PERFORM 1 FROM stays WHERE id = NEW.stay_id AND tenant_id = NEW.tenant_id AND status = 'open' FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Stay is closed'; END IF;
+  IF NEW.kind = 'payment' AND NEW.method = 'cash' THEN
+    INSERT INTO cash_movements (tenant_id, shift_id, type, amount, reason)
+    SELECT NEW.tenant_id, id, 'sale', NEW.amount, 'Room payment' FROM cash_shifts
+    WHERE tenant_id = NEW.tenant_id AND status = 'open' ORDER BY opened_at DESC LIMIT 1;
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_folio_guard ON folio_items;
+CREATE TRIGGER trg_folio_guard BEFORE INSERT ON folio_items FOR EACH ROW EXECUTE FUNCTION folio_guard();
+
+CREATE OR REPLACE FUNCTION check_out_stay(p_stay UUID) RETURNS NUMERIC LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE s stays; v_total NUMERIC; v_paid NUMERIC;
+BEGIN
+  SELECT * INTO s FROM stays WHERE id = p_stay AND tenant_id = get_tenant_id() AND status = 'open' FOR UPDATE;
+  IF NOT FOUND OR COALESCE(my_role(),'') NOT IN ('owner','manager','receptionist','cashier') THEN RAISE EXCEPTION 'Not allowed'; END IF;
+  SELECT s.rate * GREATEST(1, (now() AT TIME ZONE 'Asia/Colombo')::date - (s.check_in AT TIME ZONE 'Asia/Colombo')::date)
+    + COALESCE(SUM(amount) FILTER (WHERE kind = 'charge'), 0), COALESCE(SUM(amount) FILTER (WHERE kind = 'payment'), 0)
+    INTO v_total, v_paid FROM folio_items WHERE stay_id = s.id;
+  IF v_total - v_paid > 0.009 THEN RAISE EXCEPTION 'Balance not paid: %', v_total - v_paid; END IF;
+  UPDATE stays SET status = 'closed', check_out = now(), total = v_total WHERE id = s.id;
+  UPDATE rooms SET status = 'cleaning' WHERE id = s.room_id;
+  UPDATE reservations SET status = 'checked_out' WHERE id = s.reservation_id;
+  RETURN v_total;
+END $$;
+GRANT EXECUTE ON FUNCTION check_out_stay(UUID) TO authenticated;
