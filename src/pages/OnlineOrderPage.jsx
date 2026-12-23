@@ -40,7 +40,7 @@ export default function OnlineOrderPage() {
         if (!last || !last.token || Date.now() - last.at > 24 * 3600 * 1000) return
         const { data } = await supabase.rpc('get_online_order', { p_token: last.token })
         if (stop || !data) return
-        const finished = data.status === 'cancelled' || data.delivery_status === 'delivered' || ['served', 'completed', 'paid'].includes(data.status)
+        const finished = data.status === 'cancelled' || data.delivery_status === 'delivered' || ['served', 'completed', 'paid'].includes(data.status) || (data.type !== 'delivery' && data.status === 'billed')
         if (!finished) setMine({ token: last.token, no: data.order_number })
       } catch { /* ignore */ }
     })()

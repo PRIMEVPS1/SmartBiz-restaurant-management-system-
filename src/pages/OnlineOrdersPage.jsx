@@ -74,7 +74,7 @@ export default function OnlineOrdersPage() {
     return () => { supabase.removeChannel(ch); clearInterval(iv) }
   }, [tenant?.id])
 
-  const isDone = o => o.status === 'cancelled' || (o.type === 'delivery' ? !!o.delivered_at : ['served', 'completed', 'paid'].includes(o.status)) || ['completed', 'paid'].includes(o.status)
+  const isDone = o => o.status === 'cancelled' || (o.type === 'delivery' ? !!o.delivered_at : ['served', 'billed', 'completed', 'paid'].includes(o.status)) || ['completed', 'paid'].includes(o.status)
   const list = useMemo(() => orders.filter(o => tab === 'active' ? !isDone(o) : isDone(o)), [orders, tab])
   const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0)
   const cashByRider = useMemo(() => {
@@ -152,6 +152,7 @@ export default function OnlineOrdersPage() {
   const statusChip = o => {
     if (o.status === 'cancelled') return ['❌ ' + L('Cancelled', 'අවලංගුයි', 'ரத்து'), 'bad']
     if (o.delivered_at) return ['✅ ' + L('Delivered', 'Delivered', 'டெலிவரி முடிந்தது'), 'ok']
+    if (o.type !== 'delivery' && ['served', 'billed', 'completed', 'paid'].includes(o.status)) return ['✅ ' + L('Handed over', 'භාර දුන්නා', 'ஒப்படைக்கப்பட்டது'), 'ok']
     const items = o.order_items || []
     if (items.length && items.every(i => !i.accepted_at && i.status !== 'cancelled')) return ['⏳ ' + L('Waiting for accept', 'Accept බලාපොරොත්තුවෙන්', 'ஏற்கக் காத்திருக்கிறது'), 'warn']
     if (o.delivery_status === 'arrived') return ['📍 ' + L('At the door', 'දොර ගාව', 'வாசலில்'), 'go']

@@ -987,7 +987,7 @@ BEGIN
     IF o.delivery_status = 'delivered' THEN RETURN jsonb_build_object('ok', true); END IF;
     UPDATE orders SET delivery_status = 'delivered', delivered_at = now(),
            cash_collected = (p_collected IS NOT NULL AND p_collected > 0), collected_amount = CASE WHEN p_collected > 0 THEN round(p_collected, 2) END,
-           status = CASE WHEN status IN ('completed','paid') THEN status ELSE 'served' END
+           status = CASE WHEN status IN ('billed','completed','paid') THEN status ELSE 'served' END
      WHERE id = o.id;
   ELSE
     RAISE EXCEPTION 'Invalid status';
@@ -1004,7 +1004,7 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'Order not found'; END IF;
   IF p_stars IS NULL OR p_stars < 1 OR p_stars > 5 THEN RAISE EXCEPTION 'Rating 1-5'; END IF;
   IF o.reviewed_at IS NOT NULL THEN RAISE EXCEPTION 'Already reviewed'; END IF;
-  IF NOT (o.delivered_at IS NOT NULL OR o.status IN ('served','completed','paid')) THEN RAISE EXCEPTION 'You can rate after your order arrives'; END IF;
+  IF NOT (o.delivered_at IS NOT NULL OR (o.status IN ('served','completed','paid') OR (o.status = 'billed' AND o.type <> 'delivery'))) THEN RAISE EXCEPTION 'You can rate after your order arrives'; END IF;
   UPDATE orders SET review_stars = p_stars, review_comment = NULLIF(left(trim(COALESCE(p_comment,'')), 500), ''), reviewed_at = now() WHERE id = o.id;
   RETURN jsonb_build_object('ok', true);
 END $$;
@@ -1148,7 +1148,7 @@ BEGIN
     IF o.delivery_status = 'delivered' THEN RETURN jsonb_build_object('ok', true); END IF;
     UPDATE orders SET delivery_status = 'delivered', delivered_at = now(),
            cash_collected = (p_collected IS NOT NULL AND p_collected > 0), collected_amount = CASE WHEN p_collected > 0 THEN round(p_collected, 2) END,
-           status = CASE WHEN status IN ('completed','paid') THEN status ELSE 'served' END
+           status = CASE WHEN status IN ('billed','completed','paid') THEN status ELSE 'served' END
      WHERE id = o.id;
   ELSE
     RAISE EXCEPTION 'Invalid status';
@@ -1209,7 +1209,7 @@ BEGIN
   SELECT * INTO ten FROM tenants WHERE id = o.tenant_id;
   IF NOT COALESCE(ten.software_feedback_enabled, true) THEN RAISE EXCEPTION 'Not available'; END IF;
   IF p_rating IS NULL OR p_rating < 1 OR p_rating > 5 THEN RAISE EXCEPTION 'Rating 1-5'; END IF;
-  IF NOT COALESCE(p_test, false) AND NOT (o.delivered_at IS NOT NULL OR o.status IN ('served','completed','paid')) THEN
+  IF NOT COALESCE(p_test, false) AND NOT (o.delivered_at IS NOT NULL OR (o.status IN ('served','completed','paid') OR (o.status = 'billed' AND o.type <> 'delivery'))) THEN
     RAISE EXCEPTION 'You can rate after your order arrives';
   END IF;
   INSERT INTO software_feedback (order_id, tenant_id, ordering_mode, rating, comment, is_test)
@@ -1388,7 +1388,7 @@ BEGIN
     IF o.delivery_status = 'delivered' THEN RETURN jsonb_build_object('ok', true); END IF;
     UPDATE orders SET delivery_status = 'delivered', delivered_at = now(),
            cash_collected = (p_collected IS NOT NULL AND p_collected > 0), collected_amount = CASE WHEN p_collected > 0 THEN round(p_collected, 2) END,
-           status = CASE WHEN status IN ('completed','paid') THEN status ELSE 'served' END
+           status = CASE WHEN status IN ('billed','completed','paid') THEN status ELSE 'served' END
      WHERE id = o.id;
   ELSE
     RAISE EXCEPTION 'Invalid status';

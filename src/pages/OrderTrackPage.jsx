@@ -57,7 +57,7 @@ export default function OrderTrackPage() {
   if (o === null) return <div className="oo-center"><div style={{ fontSize: 42 }}>😕</div><h2>{L('Order not found', 'ඇණවුම හමු නොවීය', 'ஆர்டர் கிடைக்கவில்லை')}</h2></div>
 
   const money = n => `${o.currency === 'LKR' ? 'Rs.' : o.currency} ${Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
-  const realStage = o.status === 'cancelled' ? -1 : o.delivery_status === 'delivered' ? 3 : (o.delivery_status === 'picked' || o.delivery_status === 'arrived') ? 2 : ['pending', 'confirmed'].includes(o.status) ? 0 : o.status === 'preparing' ? 1 : o.status === 'ready' ? 2 : 3
+  const realStage = o.status === 'cancelled' ? -1 : o.delivery_status === 'delivered' ? 3 : (o.delivery_status === 'picked' || o.delivery_status === 'arrived') ? 2 : ['pending', 'confirmed'].includes(o.status) ? 0 : o.status === 'preparing' ? 1 : o.status === 'ready' || (o.type === 'delivery' && o.status === 'billed') ? 2 : 3
   const stage = test && sim ? 3 : realStage
   const delivery = o.type === 'delivery'
   const arrived = o.delivery_status === 'arrived' && stage < 3

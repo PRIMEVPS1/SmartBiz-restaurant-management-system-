@@ -30,7 +30,7 @@ export function clearMyOrders(slug) {
 export function orderStatus(o, L) {
   const delivery = o.type === 'delivery'
   if (o.status === 'cancelled') return { label: L('Cancelled', 'අවලංගුයි', 'ரத்து'), tone: 'bad', active: false }
-  if (o.delivery_status === 'delivered' || ['served', 'completed', 'paid'].includes(o.status)) return { label: delivery ? L('Delivered', 'ලැබුණා', 'டெலிவரி முடிந்தது') : L('Completed', 'අවසන්', 'முடிந்தது'), tone: 'ok', active: false }
+  if (o.delivery_status === 'delivered' || ['served', 'completed', 'paid'].includes(o.status) || (!delivery && o.status === 'billed')) return { label: delivery ? L('Delivered', 'ලැබුණා', 'டெலிவரி முடிந்தது') : L('Completed', 'අවසන්', 'முடிந்தது'), tone: 'ok', active: false }
   if (o.delivery_status === 'arrived') return { label: '🔔 ' + L('Rider at your door', 'Rider දොර ගාව', 'ரைடர் வாசலில்'), tone: 'go', active: true }
   if (o.delivery_status === 'picked') return { label: '🛵 ' + L('On the way', 'එනවා', 'வழியில்'), tone: 'go', active: true }
   if (o.accepted === false) return { label: '⏳ ' + L('Waiting for the restaurant', 'අවන්හල භාර ගන්නකම්', 'உணவகம் ஏற்கக் காத்திருக்கிறது'), tone: 'warn', active: true }
