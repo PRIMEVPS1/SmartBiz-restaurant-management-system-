@@ -8,6 +8,14 @@ import './ReservationsPage.css'
 
 const STATUSES = ['confirmed','seated','checked_in','checked_out','cancelled','no_show']
 const STATUS_COLOR = { confirmed:'blue', seated:'green', checked_in:'green', checked_out:'purple', cancelled:'red', no_show:'red' }
+// quick buttons per status; room check-in / check-out is done on the Front Desk
+const nextStatuses = r => {
+  const room = r.type === 'room'
+  if (r.status === 'confirmed') return room ? ['cancelled', 'no_show'] : ['seated', 'cancelled', 'no_show']
+  if (r.status === 'seated') return ['checked_out', 'cancelled']
+  if (r.status === 'cancelled' || r.status === 'no_show') return ['confirmed']
+  return []
+}
 const EMPTY = { type:'table', guest_name:'', guest_phone:'', guest_count:1, date_from:'', date_to:'', notes:'', status:'confirmed', table_id:'', room_id:'' }
 
 export default function ReservationsPage() {
@@ -139,7 +147,7 @@ export default function ReservationsPage() {
               <div className="res-card-right">
                 <span className={`inv-status-pill ${STATUS_COLOR[r.status]}`} style={{marginBottom:8}}>{stL(r.status)}</span>
                 <div style={{display:'flex',gap:6,flexWrap:'wrap',justifyContent:'flex-end'}}>
-                  {STATUSES.filter(s=>s!==r.status).slice(0,3).map(s=>(
+                  {nextStatuses(r).map(s=>(
                     <button key={s} className="rm-status-btn" onClick={()=>updateStatus(r,s)}>{stL(s)}</button>
                   ))}
                   <button className="mn-act-btn edit" onClick={()=>openEdit(r)}>✏️</button>
