@@ -338,6 +338,11 @@ export default function OnlineOrderPage() {
           </div>
         </div>
       )}
+      {/iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone && (
+        <div style={{ textAlign: 'center', fontSize: 14, padding: '16px 20px 0' }}>
+          📲 {L('To install on iPhone: open in Safari → tap Share → “Add to Home Screen”.', 'iPhone එකට install කරන්න: Safari එකෙන් open කරලා → Share → “Add to Home Screen”.', 'iPhone இல் நிறுவ: Safari → Share → “Add to Home Screen”.')}
+        </div>
+      )}
       <PoweredBy />
     </div>
   )
