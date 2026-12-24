@@ -189,7 +189,7 @@ export default function RoomsPage() {
                     <div className="mn-field">
                       <label>{L('Status', 'තත්ත්වය', 'நிலை')}</label>
                       <select className="mn-input" value={form.status} onChange={e=>setForm(f=>({...f,status:e.target.value}))}>
-                        {STATUSES.map(s=><option key={s} value={s}>{stL(s)}</option>)}
+                        {STATUSES.filter(s=>s!=='occupied'||form.status==='occupied').map(s=><option key={s} value={s}>{stL(s)}</option>)}
                       </select>
                     </div>
                   </div>

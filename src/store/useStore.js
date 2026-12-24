@@ -14,7 +14,7 @@ export const useStore = create(
       setTenant: (tenant) => set({ tenant }),
       sub: null,           // subscription info (not persisted)
       setSub: (sub) => set({ sub }),
-      logout: () => set({ user: null, staff: null, tenant: null, sub: null }),
+      logout: () => { try { sessionStorage.removeItem('sb-last-active') } catch { /* ignore */ } set({ user: null, staff: null, tenant: null, sub: null }) },
 
       // ─── Network ────────────────────────────
       isOnline: navigator.onLine,
