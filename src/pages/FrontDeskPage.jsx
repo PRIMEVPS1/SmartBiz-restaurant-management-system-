@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase'
 import { useStore } from '../store/useStore'
 import { useTr } from '../lib/tr'
 import FolioPrint from '../components/FolioPrint'
+import RoomCalendar from '../components/RoomCalendar'
 
 const day = d => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' })
 const nights = s => Math.max(1, Math.round((new Date(day(Date.now())) - new Date(day(s.check_in))) / 864e5))
@@ -126,6 +127,10 @@ export default function FrontDeskPage() {
           ✓ {room.number} — {L('Mark as ready', 'ලෑස්තියි කියලා දාන්න', 'தயார் எனக் குறி')}
         </button>
       )}
+      <details>
+        <summary>📅 {L('Room calendar', 'කාමර calendar', 'அறை நாட்காட்டி')}</summary>
+        <RoomCalendar rooms={rooms} stays={stays} res={res} onPick={id => { setSel(id); setF({}); window.scrollTo(0, 0) }} />
+      </details>
       {past.length > 0 && (
         <details>
           <summary>{L('Recent check-outs', 'මෑත check-outs', 'சமீபத்திய செக்-அவுட்கள்')}</summary>
