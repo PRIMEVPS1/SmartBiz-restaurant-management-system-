@@ -89,6 +89,12 @@ export default function OnlineOrderPage() {
     setInstallEvt(null)
   }
 
+  // ask for the location by itself once delivery is chosen
+  const askedGeo = useRef(false)
+  useEffect(() => {
+    if (shop && mode === 'delivery' && !geo && !askedGeo.current) { askedGeo.current = true; getLocation() }
+  }, [shop, mode])
+
   function getLocation() {
     if (!navigator.geolocation) { toast.error(L('Location is not supported on this phone', 'මෙම දුරකථනයේ location සහාය නැත', 'இந்த தொலைபேசியில் இருப்பிடம் ஆதரிக்கப்படவில்லை')); return }
     setGeoBusy(true)
@@ -103,10 +109,21 @@ export default function OnlineOrderPage() {
           : L('Location is blocked. Allow location for this site in your browser and try again.', 'Location block වෙලා. Browser එකේ මේ site එකට location අවසර දීලා ආයෙ try කරන්න.', 'இருப்பிடம் தடுக்கப்பட்டுள்ளது. உலாவியில் அனுமதி அளிக்கவும்.')
       toast.error(msg, { duration: 12000 })
     }
-    // high accuracy first; if it only times out or has no fix, try once more with normal accuracy
-    navigator.geolocation.getCurrentPosition(ok,
-      err => err.code === 1 ? fail(err) : navigator.geolocation.getCurrentPosition(ok, fail, { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }),
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 })
+    // listen for up to 15 s and keep the most accurate fix (the first one is often hundreds of metres out)
+    let best = null, id = null, done = false
+    const finish = err => {
+      if (done) return
+      done = true; clearTimeout(timer)
+      if (id !== null) navigator.geolocation.clearWatch(id)
+      if (best) ok(best)
+      else if (err && err.code === 1) fail(err)
+      else navigator.geolocation.getCurrentPosition(ok, fail, { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 })
+    }
+    const timer = setTimeout(() => finish(), 15000)
+    id = navigator.geolocation.watchPosition(pos => {
+      if (!best || pos.coords.accuracy < best.coords.accuracy) best = pos
+      if (best.coords.accuracy <= 30) finish()
+    }, err => { if (err.code === 1) finish(err) }, { enableHighAccuracy: true, maximumAge: 0 })
   }
 
   useEffect(() => {
