@@ -103,9 +103,20 @@ export default function OnlineOrderPage() {
   function getLocation() {
     if (!navigator.geolocation) { toast.error(L('Location is not supported on this phone', 'මෙම දුරකථනයේ location සහාය නැත', 'இந்த தொலைபேசியில் இருப்பிடம் ஆதரிக்கப்படவில்லை')); return }
     setGeoBusy(true)
-    navigator.geolocation.getCurrentPosition(
-      pos => { setGeo({ lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy || 0) }); setGeoBusy(false) },
-      () => { setGeoBusy(false); toast.error(L('Could not get your location. Allow location access and try again.', 'ඔබේ location ගත නොහැකි විය. Location අවසර දී නැවත උත්සාහ කරන්න.', 'இருப்பிடத்தைப் பெற முடியவில்லை. அனுமதி அளித்து மீண்டும் முயலவும்.')) },
+    const ok = pos => { setGeo({ lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy || 0) }); setGeoBusy(false) }
+    const fail = err => {
+      setGeoBusy(false)
+      const ios = /iPhone|iPad|iPod/.test(navigator.userAgent)
+      const msg = err.code !== 1
+        ? L('No GPS signal. Go near a window and try again.', 'GPS signal නැහැ. ජනේලයක් ළඟට ගිහින් ආයෙ try කරන්න.', 'GPS சிக்னல் இல்லை. ஜன்னல் அருகே சென்று மீண்டும் முயலவும்.')
+        : ios
+          ? L('Location is blocked. iPhone Settings → Privacy & Security → Location Services → On → Safari Websites → While Using. Open this link in Safari.', 'Location block වෙලා. iPhone Settings → Privacy & Security → Location Services → On → Safari Websites → While Using. මේ link එක Safari එකෙන් open කරන්න.', 'இருப்பிடம் தடுக்கப்பட்டுள்ளது. Settings → Privacy & Security → Location Services → On → Safari Websites → While Using. Safari இல் திறக்கவும்.')
+          : L('Location is blocked. Allow location for this site in your browser and try again.', 'Location block වෙලා. Browser එකේ මේ site එකට location අවසර දීලා ආයෙ try කරන්න.', 'இருப்பிடம் தடுக்கப்பட்டுள்ளது. உலாவியில் அனுமதி அளிக்கவும்.')
+      toast.error(msg, { duration: 12000 })
+    }
+    // high accuracy first; if it only times out or has no fix, try once more with normal accuracy
+    navigator.geolocation.getCurrentPosition(ok,
+      err => err.code === 1 ? fail(err) : navigator.geolocation.getCurrentPosition(ok, fail, { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }),
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 })
   }
 
