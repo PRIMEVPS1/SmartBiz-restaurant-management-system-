@@ -70,18 +70,7 @@ export default function OnlineOrderPage() {
     const old = Array.from(document.querySelectorAll('link[rel="manifest"]'))
     let url = null, link = null
     try {
-      const origin = window.location.origin
-      const mf = {
-        id: `${origin}/order/${slug}`, name: shop.name, short_name: String(shop.name || 'Order').slice(0, 12),
-        description: `Order online from ${shop.name}`, start_url: `${origin}/order/${slug}`, scope: `${origin}/order/`,
-        display: 'standalone', orientation: 'portrait', theme_color: '#0a0f16', background_color: '#0a0f16',
-        icons: [
-          { src: `${origin}/icons/icon-192.png`, sizes: '192x192', type: 'image/png' },
-          { src: `${origin}/icons/icon-512.png`, sizes: '512x512', type: 'image/png' },
-          { src: `${origin}/icons/icon-512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-        ],
-      }
-      url = URL.createObjectURL(new Blob([JSON.stringify(mf)], { type: 'application/manifest+json' }))
+      url = `/om/${encodeURIComponent(slug)}?n=${encodeURIComponent(shop.name || '')}`
       old.forEach(l => l.remove())
       link = document.createElement('link'); link.rel = 'manifest'; link.href = url; document.head.appendChild(link)
     } catch { /* keep the default manifest */ }
@@ -89,7 +78,7 @@ export default function OnlineOrderPage() {
     document.title = `${shop.name} · ${'Order online'}`
     return () => {
       document.title = title
-      try { if (link) link.remove(); if (url) URL.revokeObjectURL(url); old.forEach(l => document.head.appendChild(l)) } catch { /* ignore */ }
+      try { if (link) link.remove(); if (url) void 0 /* plain URL */; old.forEach(l => document.head.appendChild(l)) } catch { /* ignore */ }
     }
   }, [shop, slug])
 

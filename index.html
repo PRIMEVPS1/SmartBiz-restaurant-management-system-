@@ -23,6 +23,16 @@
     <title>SmartBiz Restaurant Management System</title>
   </head>
   <body>
+    <script>
+      /* order links install as the order app, not the staff system (set before the app loads, for iPhone) */
+      (function () {
+        var m = location.pathname.match(/^\/order\/([^/]+)/)
+        if (!m) return
+        document.querySelectorAll('link[rel="manifest"]').forEach(function (l) { l.href = '/om/' + m[1] })
+        var t = document.querySelector('meta[name="apple-mobile-web-app-title"]')
+        if (t) t.content = 'Order'
+      })()
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
     <!-- SmartBiz "Report a problem" button + automatic error reports (key comes from the VITE_REPORT_KEY build variable) -->
