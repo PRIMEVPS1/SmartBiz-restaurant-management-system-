@@ -1865,3 +1865,51 @@ BEGIN
   THEN RAISE EXCEPTION 'This room is marked occupied'; END IF;
   RETURN NEW;
 END $$;
+
+-- ===== PATCH 33: audit log (written only by the database, readable by the owner) =====
+CREATE TABLE IF NOT EXISTS audit_log (
+  id BIGSERIAL PRIMARY KEY, tenant_id UUID NOT NULL, staff_name TEXT, area TEXT, action TEXT, detail TEXT, amount NUMERIC, created_at TIMESTAMPTZ DEFAULT now());
+CREATE INDEX IF NOT EXISTS audit_log_time ON audit_log(tenant_id, created_at);
+ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS audit_sel ON audit_log;
+CREATE POLICY audit_sel ON audit_log FOR SELECT TO authenticated USING (tenant_id = get_tenant_id() AND my_role() = 'owner');
+
+CREATE OR REPLACE FUNCTION audit_row() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE o JSONB; n JSONB; r JSONB; act TEXT; det TEXT; amt NUMERIC;
+BEGIN
+  BEGIN   -- logging must never block the sale itself
+    IF TG_OP <> 'INSERT' THEN o := to_jsonb(OLD); END IF;
+    IF TG_OP <> 'DELETE' THEN n := to_jsonb(NEW); END IF;
+    r := COALESCE(n, o);
+    IF TG_TABLE_NAME = 'voids' THEN act := r->>'type'; det := r->>'reason'; amt := (r->>'amount')::numeric;
+    ELSIF TG_TABLE_NAME = 'bills' THEN
+      IF TG_OP = 'INSERT' AND COALESCE((n->>'discount')::numeric, 0) > 0 THEN act := 'discount'; det := n->>'bill_number'; amt := (n->>'discount')::numeric;
+      ELSIF TG_OP = 'DELETE' THEN act := 'bill deleted'; det := o->>'bill_number'; amt := (o->>'total')::numeric;
+      ELSIF TG_OP = 'UPDATE' AND (o->>'total') IS DISTINCT FROM (n->>'total') THEN act := 'bill changed'; det := (n->>'bill_number') || ': ' || (o->>'total') || ' → ' || (n->>'total'); amt := (n->>'total')::numeric; END IF;
+    ELSIF TG_TABLE_NAME = 'menu_items' THEN
+      IF TG_OP = 'DELETE' THEN act := 'menu item deleted'; det := o->>'name'; amt := (o->>'price')::numeric;
+      ELSIF (o->>'price') IS DISTINCT FROM (n->>'price') THEN act := 'price changed'; det := (n->>'name') || ': ' || (o->>'price') || ' → ' || (n->>'price'); amt := (n->>'price')::numeric; END IF;
+    ELSIF TG_TABLE_NAME = 'staff' THEN
+      IF TG_OP = 'INSERT' THEN act := 'staff added'; ELSIF TG_OP = 'DELETE' THEN act := 'staff removed';
+      ELSIF (o->>'role') IS DISTINCT FROM (n->>'role') OR (o->>'active') IS DISTINCT FROM (n->>'active') THEN act := 'staff changed'; END IF;
+      det := (r->>'name') || ' · ' || (r->>'role') || CASE WHEN r->>'active' = 'false' THEN ' (inactive)' ELSE '' END;
+    ELSIF TG_TABLE_NAME = 'reservations' THEN
+      IF TG_OP = 'DELETE' THEN act := 'reservation deleted'; ELSIF n->>'status' = 'cancelled' AND o->>'status' <> 'cancelled' THEN act := 'reservation cancelled'; END IF;
+      det := r->>'guest_name';
+    ELSIF TG_TABLE_NAME = 'cash_movements' THEN
+      IF r->>'type' <> 'sale' THEN act := 'cash ' || (r->>'type'); det := r->>'reason'; amt := (r->>'amount')::numeric; END IF;
+    END IF;
+    IF act IS NOT NULL THEN
+      INSERT INTO audit_log (tenant_id, staff_name, area, action, detail, amount)
+      VALUES ((r->>'tenant_id')::uuid, (SELECT name FROM staff WHERE auth_id = auth.uid() LIMIT 1), TG_TABLE_NAME, act, det, amt);
+    END IF;
+  EXCEPTION WHEN OTHERS THEN RAISE WARNING 'audit failed: %', SQLERRM;
+  END;
+  RETURN NULL;
+END $$;
+DO $$ DECLARE t TEXT; BEGIN
+  FOREACH t IN ARRAY ARRAY['voids','bills','menu_items','staff','reservations','cash_movements'] LOOP
+    EXECUTE format('DROP TRIGGER IF EXISTS trg_audit ON %I', t);
+    EXECUTE format('CREATE TRIGGER trg_audit AFTER INSERT OR UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION audit_row()', t);
+  END LOOP;
+END $$;

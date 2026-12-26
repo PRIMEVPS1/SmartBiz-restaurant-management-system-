@@ -289,6 +289,15 @@ REPORTS.push(
   } },
 )
 
+REPORTS.push(
+  { id: 'audit', group: 'Operations', title: 'Audit log (owner only)', needs: ['audit'], build: ({ audit }) => {
+      const columns = [{ key: 'date', label: 'Time', type: 'datetime' }, { key: 'who', label: 'Who', type: 'text' }, { key: 'action', label: 'Action', type: 'text' },
+        { key: 'detail', label: 'Detail', type: 'text' }, { key: 'amount', label: 'Amount', type: 'money' }]
+      const rows = (audit || []).map(a => ({ date: a.created_at, who: a.staff_name || 'System / customer', action: a.action, detail: a.detail || '', amount: n(a.amount) }))
+      return { columns, rows, totals: {} }
+  } },
+)
+
 export const REPORT_GROUPS = ['Sales', 'Operations', 'Inventory', 'Guests', 'Hotel']
 export const getReport = id => REPORTS.find(r => r.id === id)
 

@@ -79,6 +79,7 @@ async function loadData(needs, range, tid) {
   if (has('rooms')) D.rooms = await fetchAll(() => q('rooms'))
   if (has('stays')) D.stays = await fetchAll(() => q('stays').lt('check_in', e).or(`check_out.is.null,check_out.gte.${s}`).order('check_in'))
   if (has('checkouts')) D.checkouts = await fetchAll(() => q('stays').eq('status', 'closed').gte('check_out', s).lt('check_out', e).order('check_out'))
+  if (has('audit')) D.audit = await fetchAll(() => q('audit_log').gte('created_at', s).lt('created_at', e).order('created_at', { ascending: false }))
   if (has('customers')) D.customers = await fetchAll(() => q('customers'))
   return D
 }
