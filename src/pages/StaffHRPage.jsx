@@ -27,6 +27,7 @@ export default function StaffHRPage() {
   const [delConfirm, setDelConfirm] = useState(null)
   const [search,  setSearch]  = useState('')
   const [filterRole, setFilterRole] = useState('all')
+  const [limit, setLimit] = useState(null)   // { max, used } — set by SmartBiz
 
   useEffect(() => { if (tenant?.id) load() }, [tenant?.id])
 
@@ -39,6 +40,8 @@ export default function StaffHRPage() {
         .order('role').order('name')
       if (error) throw error
       setStaff(data || [])
+      const { data: lim } = await supabase.rpc('my_user_limit')
+      setLimit(lim || null)
     } catch(e) { toast.error(e.message) }
     finally    { setLoading(false) }
   }
@@ -64,6 +67,9 @@ export default function StaffHRPage() {
         if (!form.email.trim()) throw new Error(L('Email is required for a login', 'ලොගින් එකකට විද්‍යුත් තැපෑල අවශ්‍යයි', 'உள்நுழைவுக்கு மின்னஞ்சல் தேவை'))
         if (password.length < 6) throw new Error(L('Password must be 6+ characters', 'මුරපදය අකුරු 6+ විය යුතුයි', 'கடவுச்சொல் 6+ எழுத்துகள் வேண்டும்'))
         if (form.role === 'owner') throw new Error(L('Owner logins are created by SmartBiz', 'හිමිකරු ලොගින් හදන්නේ SmartBiz විසිනි', 'உரிமையாளர் உள்நுழைவை SmartBiz உருவாக்கும்'))
+        // check before signUp, so a refused login does not leave an unused account behind
+        const { data: lim } = await supabase.rpc('my_user_limit')
+        if (lim && lim.used >= lim.max) throw new Error(L(`User limit (${lim.max}) reached. Contact SmartBiz Super Admin.`, `User ${lim.max} සීමාව ඉවරයි. SmartBiz Super Admin ව සම්බන්ධ කරගන්න.`, `பயனர் வரம்பு (${lim.max}) முடிந்தது. SmartBiz Super Admin-ஐ தொடர்பு கொள்ளவும்.`))
         const tmp = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY, {
           auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'sb-tmp-staff' },
         })
@@ -97,6 +103,7 @@ export default function StaffHRPage() {
       const { error } = await supabase.from('staff').update({ active: !s.active }).eq('id', s.id)
       if (error) throw error
       setStaff(prev => prev.map(x => x.id === s.id ? { ...x, active: !s.active } : x))
+      load()
       toast.success(s.active ? L('Staff deactivated', 'අක්‍රිය කළා', 'செயலிழக்கப்பட்டது') : L('Staff activated', 'සක්‍රිය කළා', 'செயல்படுத்தப்பட்டது'))
     } catch(e) { toast.error(e.message) }
   }
@@ -164,6 +171,8 @@ export default function StaffHRPage() {
           ))}
         </div>
       </div>
+
+      {canLogin && limit && <div className="sf-detail" style={{ margin: '0 0 10px' }}>🔑 {L('User logins', 'User logins', 'பயனர் உள்நுழைவுகள்')}: {limit.used} / {limit.max}{limit.used >= limit.max ? ` — ${L('contact SmartBiz for more', 'තව ඕනේ නම් SmartBiz ව සම්බන්ධ කරගන්න', 'மேலும் தேவைப்பட்டால் SmartBiz-ஐ தொடர்பு கொள்ளவும்')}` : ''}</div>}
 
       {/* Grid */}
       {loading ? (

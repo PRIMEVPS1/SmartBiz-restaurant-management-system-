@@ -128,7 +128,8 @@ export default function AdminPage() {
   // ── billing ──
   function openBill(r) {
     setBill({ id: r.id, name: r.name, phone: r.phone, paid_until: r.paid_until || '', monthly_fee: r.monthly_fee || 0,
-              grace_days: r.grace_days ?? 3, allow: !!r.allow_staff_logins, notes: r.billing_notes || '' })
+              grace_days: r.grace_days ?? 3, allow: !!r.allow_staff_logins, notes: r.billing_notes || '', max_users: '' })
+    supabase.rpc('admin_user_limit', { p_id: r.id }).then(({ data }) => setBill(b => (b && b.id === r.id && data != null ? { ...b, max_users: data } : b)))
   }
   function plusMonth() {
     const t = new Date(); t.setHours(0, 0, 0, 0)
@@ -144,6 +145,10 @@ export default function AdminPage() {
       p_id: bill.id, p_paid_until: bill.paid_until || null, p_monthly_fee: Number(bill.monthly_fee) || 0,
       p_grace: Number(bill.grace_days) || 0, p_allow: bill.allow, p_notes: bill.notes,
     })
+    if (!error && bill.max_users !== '') {
+      const { error: le } = await supabase.rpc('admin_user_limit', { p_id: bill.id, p_max: Number(bill.max_users) })
+      if (le) { setWorking(false); return toast.error(le.message) }
+    }
     setWorking(false)
     if (error) return toast.error(/does not exist|admin_set_billing/.test(error.message) ? 'Run supabase/09_subscription_and_logins.sql first' : error.message)
     const dl = bill.paid_until ? daysFromToday(bill.paid_until) : null
@@ -381,6 +386,7 @@ export default function AdminPage() {
               <div><label>Paid until</label><input className="adm-input" type="date" value={bill.paid_until} onChange={e => setBill(b => ({ ...b, paid_until: e.target.value }))} /></div>
               <div><label>Monthly fee (Rs.)</label><input className="adm-input" type="number" min="0" value={bill.monthly_fee} onChange={e => setBill(b => ({ ...b, monthly_fee: e.target.value }))} /></div>
               <div><label>Grace days after due date</label><input className="adm-input" type="number" min="0" value={bill.grace_days} onChange={e => setBill(b => ({ ...b, grace_days: e.target.value }))} /></div>
+              <div><label>User logins the owner can give</label><input className="adm-input" type="number" min="0" value={bill.max_users} onChange={e => setBill(b => ({ ...b, max_users: e.target.value }))} /></div>
               <div className="full"><label>Notes</label><input className="adm-input" value={bill.notes} onChange={e => setBill(b => ({ ...b, notes: e.target.value }))} placeholder="e.g. paid by bank transfer" /></div>
             </div>
             <div className="adm-row" style={{ marginTop: 10 }}>

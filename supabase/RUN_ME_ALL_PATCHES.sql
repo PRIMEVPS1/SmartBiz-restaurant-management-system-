@@ -1995,3 +1995,54 @@ BEGIN
   RETURN n || ' items copied';
 END $$;
 REVOKE ALL ON FUNCTION copy_menu(TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+
+-- ===== PATCH 35: user-login limit per restaurant (default 5, set by SmartBiz only) =====
+ALTER TABLE tenant_billing ADD COLUMN IF NOT EXISTS max_users INT NOT NULL DEFAULT 5;
+
+-- logins in use; one owner login is free
+CREATE OR REPLACE FUNCTION tenant_logins_used(p_tid UUID) RETURNS INT
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT (count(*) - LEAST(1, count(*) FILTER (WHERE role = 'owner')))::int
+  FROM staff WHERE tenant_id = p_tid AND auth_id IS NOT NULL AND active IS NOT FALSE;
+$$;
+REVOKE ALL ON FUNCTION tenant_logins_used(UUID) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION staff_limit_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE mx INT;
+BEGIN
+  IF auth.uid() IS NULL OR is_platform_admin() THEN RETURN NULL; END IF;
+  IF NEW.auth_id IS NULL OR NEW.active IS FALSE THEN RETURN NULL; END IF;
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD.auth_id IS NOT NULL AND OLD.active IS NOT FALSE THEN RETURN NULL; END IF;  -- already counted
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext(NEW.tenant_id::text));
+  SELECT COALESCE((SELECT max_users FROM tenant_billing WHERE tenant_id = NEW.tenant_id), 5) INTO mx;
+  IF tenant_logins_used(NEW.tenant_id) > mx THEN
+    RAISE EXCEPTION 'User limit (%) reached. Contact SmartBiz Super Admin.', mx; END IF;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS trg_staff_limit ON staff;
+CREATE TRIGGER trg_staff_limit AFTER INSERT OR UPDATE ON staff
+  FOR EACH ROW EXECUTE FUNCTION staff_limit_guard();
+
+CREATE OR REPLACE FUNCTION my_user_limit() RETURNS JSONB
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT jsonb_build_object(
+    'max', COALESCE((SELECT max_users FROM tenant_billing WHERE tenant_id = get_tenant_id()), 5),
+    'used', tenant_logins_used(get_tenant_id()));
+$$;
+GRANT EXECUTE ON FUNCTION my_user_limit() TO authenticated;
+
+-- Super Admin: read (p_max NULL) or set the limit
+CREATE OR REPLACE FUNCTION admin_user_limit(p_id UUID, p_max INT DEFAULT NULL) RETURNS INT
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT is_platform_admin() THEN RAISE EXCEPTION 'Not allowed'; END IF;
+  IF p_max IS NOT NULL THEN
+    INSERT INTO tenant_billing (tenant_id, max_users) VALUES (p_id, GREATEST(p_max, 0))
+    ON CONFLICT (tenant_id) DO UPDATE SET max_users = EXCLUDED.max_users, updated_at = now();
+  END IF;
+  RETURN COALESCE((SELECT max_users FROM tenant_billing WHERE tenant_id = p_id), 5);
+END $$;
+GRANT EXECUTE ON FUNCTION admin_user_limit(UUID, INT) TO authenticated;
