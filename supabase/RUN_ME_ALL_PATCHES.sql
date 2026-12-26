@@ -1913,3 +1913,85 @@ DO $$ DECLARE t TEXT; BEGIN
     EXECUTE format('CREATE TRIGGER trg_audit AFTER INSERT OR UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION audit_row()', t);
   END LOOP;
 END $$;
+
+-- ===== PATCH 34: only the owner gives owner/manager access; plan + modules only by SmartBiz; copy menu =====
+CREATE OR REPLACE FUNCTION staff_role_guard() RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
+DECLARE me TEXT; tid UUID; high BOOLEAN := false;
+BEGIN
+  -- SQL Editor (no JWT) and SmartBiz Super Admin may do anything
+  IF auth.uid() IS NULL OR is_platform_admin() THEN
+    IF TG_OP = 'DELETE' THEN RETURN OLD; END IF; RETURN NEW;
+  END IF;
+  IF TG_OP = 'DELETE' THEN tid := OLD.tenant_id; ELSE tid := NEW.tenant_id; END IF;
+  SELECT role INTO me FROM staff WHERE auth_id = auth.uid() AND tenant_id = tid AND active IS NOT FALSE LIMIT 1;
+
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.auth_id IS DISTINCT FROM OLD.auth_id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id THEN
+      RAISE EXCEPTION 'The login of a staff member cannot be changed'; END IF;
+    IF OLD.auth_id = auth.uid() AND (NEW.role IS DISTINCT FROM OLD.role OR NEW.active IS DISTINCT FROM OLD.active) THEN
+      RAISE EXCEPTION 'You cannot change your own role or status'; END IF;
+  END IF;
+  -- logins are linked only through create_staff_login(), never by a direct API insert
+  IF TG_OP = 'INSERT' AND NEW.auth_id IS NOT NULL AND current_user IN ('anon','authenticated') THEN
+    RAISE EXCEPTION 'Create logins from the Staff page'; END IF;
+
+  IF TG_OP <> 'INSERT' THEN high := OLD.role IN ('owner','manager') AND OLD.auth_id IS DISTINCT FROM auth.uid(); END IF;
+  IF TG_OP = 'INSERT' THEN high := NEW.role IN ('owner','manager'); END IF;
+  IF TG_OP = 'UPDATE' THEN high := high OR (NEW.role IS DISTINCT FROM OLD.role AND NEW.role IN ('owner','manager')); END IF;
+  IF TG_OP = 'DELETE' THEN high := OLD.role IN ('owner','manager'); END IF;
+  IF high AND me IS DISTINCT FROM 'owner' THEN
+    RAISE EXCEPTION 'Only the owner can manage owner / manager accounts'; END IF;
+
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF; RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_staff_role_guard ON staff;
+CREATE TRIGGER trg_staff_role_guard BEFORE INSERT OR UPDATE OR DELETE ON staff
+  FOR EACH ROW EXECUTE FUNCTION staff_role_guard();
+
+CREATE OR REPLACE FUNCTION tenant_plan_guard() RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
+BEGIN
+  IF auth.uid() IS NOT NULL AND NOT is_platform_admin() AND
+     (NEW.plan IS DISTINCT FROM OLD.plan OR NEW.features IS DISTINCT FROM OLD.features
+      OR NEW.active IS DISTINCT FROM OLD.active OR NEW.slug IS DISTINCT FROM OLD.slug) THEN
+    RAISE EXCEPTION 'Only SmartBiz can change plan, modules, status or link';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_tenant_plan_guard ON tenants;
+CREATE TRIGGER trg_tenant_plan_guard BEFORE UPDATE ON tenants FOR EACH ROW EXECUTE FUNCTION tenant_plan_guard();
+
+-- Copy the menu (categories, items, modifiers) into an EMPTY restaurant. SQL Editor only.
+CREATE OR REPLACE FUNCTION copy_menu(p_from_slug TEXT, p_to_slug TEXT)
+RETURNS TEXT LANGUAGE plpgsql SET search_path = public AS $$
+DECLARE f UUID; t UUID; r RECORD; nid UUID; cats JSONB := '{}'; items JSONB := '{}'; grps JSONB := '{}'; n INT := 0;
+BEGIN
+  SELECT id INTO f FROM tenants WHERE slug = p_from_slug;
+  SELECT id INTO t FROM tenants WHERE slug = p_to_slug;
+  IF f IS NULL OR t IS NULL OR f = t THEN RAISE EXCEPTION 'Check the two slugs'; END IF;
+  IF EXISTS (SELECT 1 FROM menu_items WHERE tenant_id = t) OR EXISTS (SELECT 1 FROM menu_categories WHERE tenant_id = t) THEN
+    RAISE EXCEPTION 'The target restaurant already has a menu'; END IF;
+  FOR r IN SELECT * FROM menu_categories WHERE tenant_id = f LOOP
+    nid := gen_random_uuid(); cats := cats || jsonb_build_object(r.id::text, nid);
+    INSERT INTO menu_categories SELECT * FROM jsonb_populate_record(NULL::menu_categories,
+      to_jsonb(r) || jsonb_build_object('id', nid, 'tenant_id', t));
+  END LOOP;
+  FOR r IN SELECT * FROM menu_items WHERE tenant_id = f LOOP
+    nid := gen_random_uuid(); items := items || jsonb_build_object(r.id::text, nid); n := n + 1;
+    INSERT INTO menu_items SELECT * FROM jsonb_populate_record(NULL::menu_items,
+      to_jsonb(r) || jsonb_build_object('id', nid, 'tenant_id', t, 'category_id', cats->>(r.category_id::text)));
+  END LOOP;
+  FOR r IN SELECT * FROM modifier_groups WHERE tenant_id = f LOOP
+    nid := gen_random_uuid(); grps := grps || jsonb_build_object(r.id::text, nid);
+    INSERT INTO modifier_groups SELECT * FROM jsonb_populate_record(NULL::modifier_groups,
+      to_jsonb(r) || jsonb_build_object('id', nid, 'tenant_id', t));
+  END LOOP;
+  FOR r IN SELECT * FROM modifiers WHERE tenant_id = f AND grps ? group_id::text LOOP
+    INSERT INTO modifiers SELECT * FROM jsonb_populate_record(NULL::modifiers,
+      to_jsonb(r) || jsonb_build_object('id', gen_random_uuid(), 'tenant_id', t, 'group_id', grps->>(r.group_id::text)));
+  END LOOP;
+  INSERT INTO menu_item_modifier_groups (menu_item_id, group_id)
+    SELECT (items->>(m.menu_item_id::text))::uuid, (grps->>(m.group_id::text))::uuid FROM menu_item_modifier_groups m
+    WHERE items ? m.menu_item_id::text AND grps ? m.group_id::text;
+  RETURN n || ' items copied';
+END $$;
+REVOKE ALL ON FUNCTION copy_menu(TEXT, TEXT) FROM PUBLIC, anon, authenticated;

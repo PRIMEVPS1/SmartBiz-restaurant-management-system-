@@ -94,7 +94,8 @@ export default function StaffHRPage() {
 
   async function toggleActive(s) {
     try {
-      await supabase.from('staff').update({ active: !s.active }).eq('id', s.id)
+      const { error } = await supabase.from('staff').update({ active: !s.active }).eq('id', s.id)
+      if (error) throw error
       setStaff(prev => prev.map(x => x.id === s.id ? { ...x, active: !s.active } : x))
       toast.success(s.active ? L('Staff deactivated', 'අක්‍රිය කළා', 'செயலிழக்கப்பட்டது') : L('Staff activated', 'සක්‍රිය කළා', 'செயல்படுத்தப்பட்டது'))
     } catch(e) { toast.error(e.message) }
@@ -218,7 +219,7 @@ export default function StaffHRPage() {
                 <div className="mn-field">
                   <label>{L('Role *', 'තනතුර *', 'பொறுப்பு *')}</label>
                   <select className="mn-input" value={form.role} onChange={e=>setForm(f=>({...f,role:e.target.value}))}>
-                    {ROLES.filter(r => !(canLogin && modal==='add' && r==='owner')).map(r=><option key={r} value={r}>{roleLabel(r)}</option>)}
+                    {ROLES.filter(r => !(canLogin && modal==='add' && r==='owner') && (me?.role==='owner' || r===form.role || (r!=='owner' && r!=='manager'))).map(r=><option key={r} value={r}>{roleLabel(r)}</option>)}
                   </select>
                 </div>
                 <div className="mn-field">
