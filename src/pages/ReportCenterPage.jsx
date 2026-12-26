@@ -80,6 +80,14 @@ async function loadData(needs, range, tid) {
   if (has('stays')) D.stays = await fetchAll(() => q('stays').lt('check_in', e).or(`check_out.is.null,check_out.gte.${s}`).order('check_in'))
   if (has('checkouts')) D.checkouts = await fetchAll(() => q('stays').eq('status', 'closed').gte('check_out', s).lt('check_out', e).order('check_out'))
   if (has('audit')) D.audit = await fetchAll(() => q('audit_log').gte('created_at', s).lt('created_at', e).order('created_at', { ascending: false }))
+  if (has('vatExtra')) {
+    const tn = await supabase.from('tenants').select('vat_enabled,tax_rate').eq('id', tid).single()
+    if (tn.error) throw tn.error
+    D.tenant = tn.data
+    D.eventPays = await fetchAll(() => q('event_payments', '*, events(status)').gte('created_at', s).lt('created_at', e).order('created_at'))
+    D.refunds = await fetchAll(() => q('voids').eq('type', 'refund').gte('created_at', s).lt('created_at', e).order('created_at'))
+    D.refundBills = await fetchIn('bills', 'order_id', D.refunds.map(v => v.order_id), 'order_id,total,tax,payment_status', tid)
+  }
   if (has('customers')) D.customers = await fetchAll(() => q('customers'))
   return D
 }

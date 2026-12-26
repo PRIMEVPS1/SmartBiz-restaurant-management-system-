@@ -273,18 +273,35 @@ REPORTS.push(
 )
 
 REPORTS.push(
-  { id: 'vat', group: 'Sales', title: 'VAT summary', needs: ['bills', 'checkouts'], build: ({ bills, checkouts }) => {
+  { id: 'vat', group: 'Sales', title: 'VAT summary', needs: ['bills', 'checkouts', 'vatExtra'], build: ({ bills, checkouts, tenant, eventPays, refunds, refundBills }) => {
       const days = {}
-      const at = k => (days[k] = days[k] || { date: k, rGross: 0, rVat: 0, hGross: 0, hVat: 0 })
+      const at = k => (days[k] = days[k] || { date: k, rGross: 0, rVat: 0, hGross: 0, hVat: 0, bGross: 0, bVat: 0, ref: 0, refVat: 0 })
+      const rate = tenant?.vat_enabled ? n(tenant.tax_rate) : 0
       ;(bills || []).forEach(b => { const d = at(dayKey(billTs(b))); d.rGross += n(b.total); d.rVat += n(b.tax) })
       ;(checkouts || []).forEach(s => {   // room part only: restaurant bills charged to the room are already counted above
         const b = s.bill || {}, extra = (b.levies || []).reduce((t, l) => t + n(l.amount), 0)
         const charges = (b.taxable != null ? n(b.taxable) : n(b.room))
         const d = at(dayKey(s.check_out)); d.hVat += n(b.vat); d.hGross += charges + n(b.sc) + extra + (b.vat_incl ? 0 : n(b.vat))
       })
-      const rows = Object.values(days).sort((a, b) => a.date.localeCompare(b.date)).map(r => ({ date: r.date, rGross: r2(r.rGross), rVat: r2(r.rVat), hGross: r2(r.hGross), hVat: r2(r.hVat), vat: r2(r.rVat + r.hVat) }))
+      // banquet: money received; VAT is estimated as included in the agreed total
+      ;(eventPays || []).forEach(p => {
+        if (p.events?.status === 'cancelled') return
+        const d = at(dayKey(p.created_at)); d.bGross += n(p.amount); d.bVat += n(p.amount) * rate / (100 + rate)
+      })
+      // refunds of paid bills, VAT share in proportion to that bill
+      const byOrder = {}
+      ;(refundBills || []).forEach(b => { if (b.payment_status === 'paid') byOrder[b.order_id] = b })
+      ;(refunds || []).forEach(v => {
+        const b = byOrder[v.order_id]
+        if (!b || !(n(b.total) > 0)) return
+        const amt = Math.min(n(v.amount), n(b.total)), d = at(dayKey(v.created_at))
+        d.ref += amt; d.refVat += amt * n(b.tax) / n(b.total)
+      })
+      const rows = Object.values(days).sort((a, b) => a.date.localeCompare(b.date)).map(r => ({ date: r.date, rGross: r2(r.rGross), rVat: r2(r.rVat), hGross: r2(r.hGross), hVat: r2(r.hVat), bGross: r2(r.bGross), bVat: r2(r.bVat), ref: r2(r.ref), refVat: r2(r.refVat), vat: r2(r.rVat + r.hVat + r.bVat - r.refVat) }))
       const columns = [{ key: 'date', label: 'Date', type: 'date' }, { key: 'rGross', label: 'Restaurant total', type: 'money' }, { key: 'rVat', label: 'Restaurant VAT', type: 'money' },
-        { key: 'hGross', label: 'Room total', type: 'money' }, { key: 'hVat', label: 'Room VAT', type: 'money' }, { key: 'vat', label: 'VAT total', type: 'money' }]
+        { key: 'hGross', label: 'Room total', type: 'money' }, { key: 'hVat', label: 'Room VAT', type: 'money' },
+        { key: 'bGross', label: 'Banquet received', type: 'money' }, { key: 'bVat', label: 'Banquet VAT (est.)', type: 'money' },
+        { key: 'ref', label: 'Refunds', type: 'money' }, { key: 'refVat', label: 'Refund VAT', type: 'money' }, { key: 'vat', label: 'Net VAT', type: 'money' }]
       return { columns, rows, totals: totalsOf(rows, columns) }
   } },
 )

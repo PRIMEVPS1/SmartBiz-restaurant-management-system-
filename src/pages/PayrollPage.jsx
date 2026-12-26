@@ -9,12 +9,18 @@ const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Col
 const r2 = v => Math.round((v + Number.EPSILON) * 100) / 100
 const rs = n => 'Rs. ' + Number(n).toLocaleString()
 const FIELDS = ['basic', 'allowance', 'ot', 'nopay', 'advance']
+// APIT Table 01 (monthly, resident / primary employment), in force from 1 April 2025
+function apitOf(g) {
+  const t = g <= 150000 ? 0 : g <= 233333 ? g * .06 - 9000 : g <= 275000 ? g * .18 - 37000
+    : g <= 316667 ? g * .24 - 53500 : g <= 358333 ? g * .30 - 72500 : g * .36 - 94000
+  return r2(t)
+}
 function calc(p) {
   const v = k => Number(p[k]) || 0
   const base = Math.max(0, v('basic') + v('allowance') - v('nopay'))   // overtime is left out of EPF/ETF
   const on = p.epf !== false
   const emp = on ? r2(base * 0.08) : 0
-  return { emp, employer: on ? r2(base * 0.12) : 0, etf: on ? r2(base * 0.03) : 0, net: r2(base + v('ot') - emp - v('advance')) }
+  return { emp, employer: on ? r2(base * 0.12) : 0, etf: on ? r2(base * 0.03) : 0, apit: apitOf(Math.max(0, v('basic') + v('allowance') + v('ot') - v('nopay'))), net: r2(base + v('ot') - emp - apitOf(Math.max(0, v('basic') + v('allowance') + v('ot') - v('nopay'))) - v('advance')) }
 }
 
 export default function PayrollPage() {
@@ -61,8 +67,8 @@ export default function PayrollPage() {
     toast.success('✓')
   }
   function csv() {
-    const rows = [['Name', 'Days', ...FIELDS, 'EPF 8%', 'EPF 12%', 'ETF 3%', 'Net pay']]
-    people.forEach(s => { const p = pay[s.id] || {}, c = calc(p); rows.push([s.name, worked(s.id), ...FIELDS.map(k => Number(p[k]) || 0), c.emp, c.employer, c.etf, c.net]) })
+    const rows = [['Name', 'Days', ...FIELDS, 'EPF 8%', 'EPF 12%', 'ETF 3%', 'APIT', 'Net pay']]
+    people.forEach(s => { const p = pay[s.id] || {}, c = calc(p); rows.push([s.name, worked(s.id), ...FIELDS.map(k => Number(p[k]) || 0), c.emp, c.employer, c.etf, c.apit, c.net]) })
     const text = rows.map(r => r.map(x => `"${String(x).replace(/"/g, '""').replace(/^([=+@-])/, "'$1")}"`).join(',')).join('\n')
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv' })); a.download = `payroll-${month}.csv`; a.click()
@@ -97,12 +103,13 @@ export default function PayrollPage() {
                 <div style={box}>
                   {FIELDS.map(k => <label key={k}>{labels[k]}<input className="mn-input" type="number" value={p[k] ?? ''} onChange={e => set(k, e.target.value)} /></label>)}
                   <label><input type="checkbox" checked={p.epf !== false} onChange={e => set('epf', e.target.checked)} /> EPF / ETF</label>
-                  <div>EPF 8%: {rs(c.emp)} · EPF 12%: {rs(c.employer)} · ETF 3%: {rs(c.etf)}</div>
+                  <div>EPF 8%: {rs(c.emp)} · EPF 12%: {rs(c.employer)} · ETF 3%: {rs(c.etf)} · APIT: {rs(c.apit)}</div>
                   <button className="btn btn-primary" onClick={() => save(s.id)}>{L('Save', 'Save කරන්න', 'சேமி')} · {rs(c.net)}</button>
                 </div>
               </details>
             )
           })}
+          {month >= '2027-04' && <div>⚠️ {L('APIT rates may have changed from April 2027. Check with your accountant.', '2027 අප්‍රේල් සිට APIT අනුපාත වෙනස් වෙලා තියෙන්න පුළුවන්. Accountant ගෙන් අහන්න.', '2027 ஏப்ரல் முதல் APIT விகிதங்கள் மாறியிருக்கலாம்.')}</div>}
           <button className="btn btn-ghost" onClick={csv}>⬇ CSV</button>
         </div>
       )}

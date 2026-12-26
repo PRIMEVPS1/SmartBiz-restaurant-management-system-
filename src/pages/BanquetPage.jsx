@@ -39,6 +39,21 @@ export default function BanquetPage() {
     if (!(Number(p.amt) > 0)) return
     if (await run(supabase.from('event_payments').insert({ tenant_id: tenant.id, event_id: ev.id, amount: Number(p.amt), method: p.method || 'cash' }))) setPay({})
   }
+  function receipt(ev) {
+    const w = window.open('', '_blank')
+    if (!w) return toast.error(L('Allow pop-ups to print', 'Print කරන්න pop-up allow කරන්න', 'அச்சிட pop-up அனுமதிக்கவும்'))
+    const x = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+    const paid = ev.event_payments.reduce((s, p) => s + Number(p.amount), 0)
+    const row = (a, b) => `<tr><td>${x(a)}</td><td style="text-align:right">${x(b)}</td></tr>`
+    w.document.write(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Banquet receipt</title>
+<style>body{font-family:sans-serif;max-width:420px;margin:auto;padding:16px}table{width:100%;border-collapse:collapse}td{padding:4px 0;border-bottom:1px solid #ddd}h2,p{text-align:center;margin:4px}</style>
+<h2>${x(tenant.name)}</h2><p>${x(tenant.address)}</p><p>${x(tenant.phone)}</p><p><b>Banquet receipt</b></p><table>
+${row('Date', ev.event_date + ' (' + ev.session + ')')}${row('Hall', ev.hall)}${row('Customer', ev.customer)}${row('Phone', ev.phone)}${row('Guests', ev.guests)}${row('Notes', ev.notes)}
+${row('Total', rs(ev.total))}${ev.event_payments.map(p => row('Paid ' + new Date(p.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' }) + ' (' + p.method + ')', rs(p.amount))).join('')}
+${row('Total paid', rs(paid))}${row('Balance', rs(ev.total - paid))}</table><p>Thank you</p>`)
+    w.document.close()
+    setTimeout(() => { w.focus(); w.print() }, 400)
+  }
   const input = (k, ph, type = 'text', extra) => <input className="mn-input" type={type} placeholder={ph} value={f[k]} onChange={e => setF(x => ({ ...x, [k]: e.target.value }))} {...extra} />
   const setP = (id, k, v) => setPay(x => ({ ...x, [id]: { ...x[id], [k]: v } }))
   const box = { display: 'grid', gap: 8 }
@@ -69,6 +84,7 @@ export default function BanquetPage() {
             <div><b>{ev.event_date}</b> · {ev.session} · {ev.hall} · {ev.status}</div>
             <div>{ev.customer} <a href={`tel:${ev.phone}`}>{ev.phone}</a> · {ev.guests} pax {ev.notes}</div>
             <div>{rs(ev.total)} · {L('Paid', 'ගෙවලා', 'செலுத்தியது')} {rs(paid)} · <b>{L('Balance', 'ඉතිරිය', 'நிலுவை')} {rs(balance)}</b></div>
+            <button className="btn btn-ghost" onClick={() => receipt(ev)}>🖨️ {L('Receipt', 'රිසිට්පත', 'ரசீது')}</button>
             {ev.status !== 'cancelled' && balance > 0 && (
               <div style={{ display: 'flex', gap: 6 }}>
                 <input className="mn-input" type="number" placeholder={L('Amount', 'ගාණ', 'தொகை')} value={pay[ev.id]?.amt || ''} onChange={e => setP(ev.id, 'amt', e.target.value)} />
