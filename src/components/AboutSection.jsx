@@ -39,6 +39,7 @@ export default function AboutSection() {
       <div>
         <b>SmartBiz Software Solutions</b>
         <p style={{ margin: '4px 0' }}>{L('A software company in Sri Lanka, building business software for local businesses.', 'දේශීය ව්‍යාපාර සඳහා මෘදුකාංග නිපදවන ශ්‍රී ලංකාවේ මෘදුකාංග ආයතනයක්.', 'உள்ளூர் வணிகங்களுக்கான மென்பொருள் உருவாக்கும் இலங்கை நிறுவனம்.')}</p>
+        <div>📅 {L('Established 2005', 'ආරම්භය: 2005', 'ஆரம்பம்: 2005')}</div>
         <div>📍 Kahatapitiya, Kananvila, Horana, Sri Lanka</div>
         <div>✉️ <a href={`mailto:${SUPPORT.email}`}>{SUPPORT.email}</a></div>
         {SUPPORT.whatsapp && <div>💬 <a href={`https://wa.me/${SUPPORT.whatsapp}`} target="_blank" rel="noreferrer">WhatsApp +{SUPPORT.whatsapp}</a></div>}
