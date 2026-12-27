@@ -449,7 +449,7 @@ ALTER TABLE split_bills                ENABLE ROW LEVEL SECURITY;
 DO $$
 DECLARE tbl TEXT;
 BEGIN
-  FOREACH tbl IN ARRAY ARRAY['modifier_groups','modifiers','order_item_modifiers','voids','cash_shifts','cash_movements','split_bills']
+  FOREACH tbl IN ARRAY ARRAY['modifier_groups','modifiers','voids','cash_shifts','cash_movements','split_bills']
   LOOP
     EXECUTE format('
       CREATE POLICY "%s_tenant_policy" ON %s
@@ -465,3 +465,8 @@ CREATE POLICY "mimgs_policy" ON menu_item_modifier_groups
   USING (menu_item_id IN (
     SELECT id FROM menu_items WHERE tenant_id = get_tenant_id()
   ));
+
+-- order_item_modifiers has no tenant_id either — join-based policy
+CREATE POLICY "oim_policy" ON order_item_modifiers
+  USING (order_item_id IN (SELECT id FROM order_items WHERE tenant_id = get_tenant_id()))
+  WITH CHECK (order_item_id IN (SELECT id FROM order_items WHERE tenant_id = get_tenant_id()));
