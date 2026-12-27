@@ -34,6 +34,7 @@ import CustomerMenu     from './pages/GuestMenuPage'
 import RegisterPage     from './pages/RegisterPage'
 import AdminPage        from './pages/AdminPage'
 import LegalPage        from './pages/LegalPage'
+import AboutSection     from './components/AboutSection'
 import OnlineOrderPage  from './pages/OnlineOrderPage'
 import OrderTrackPage   from './pages/OrderTrackPage'
 import RiderPage        from './pages/RiderPage'
@@ -158,6 +159,7 @@ export default function App() {
       <Routes>
         <Route path="/login"          element={<LoginPage />} />
         <Route path="/register"       element={<RegisterPage />} />
+        <Route path="/about"          element={<div style={{ maxWidth: 640, margin: '0 auto', padding: 18 }}><a href="/">←</a><AboutSection /></div>} />
         <Route path="/terms"          element={<LegalPage kind="terms" />} />
         <Route path="/privacy"        element={<LegalPage kind="privacy" />} />
         <Route path="/admin"          element={<ProtectedRoute ready={ready} isAdmin={isAdmin} requireTenant={false}><AdminPage /></ProtectedRoute>} />

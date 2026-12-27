@@ -144,3 +144,11 @@ body.sb-no-report .sb-report-btn { display: none !important; }
 .mo-bot { display: flex; justify-content: space-between; align-items: center; } .mo-bot small { color: var(--t2); }
 .mo-hist { border: 0; background: none; color: var(--t2); font: inherit; font-weight: 700; padding: 8px 0; cursor: pointer; }
 .mo-clear { border: 1px solid var(--border2); background: transparent; color: var(--t2); font: inherit; padding: 8px 12px; border-radius: 12px; cursor: pointer; width: 100%; }
+
+/* phones: restaurant name on its own row, buttons below */
+@media (max-width: 520px) {
+  .oo-head { flex-wrap: wrap; }
+  .oo-head .oo-brand { flex: 1 1 100%; }
+  .oo-head .oo-brand b { white-space: normal; }
+  .oo-head > div:not(.oo-brand):last-child { width: 100%; justify-content: space-between; flex-wrap: wrap; }
+}

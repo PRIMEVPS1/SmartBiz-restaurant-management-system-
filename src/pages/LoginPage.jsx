@@ -105,6 +105,7 @@ export default function LoginPage() {
         <footer className="login-footer">
           <div>{t('login.contact')} info.smartbizsoftwares@gmail.com</div>
           <div className="lf-links">
+            <Link to="/about">About</Link>
             <Link to="/terms">{t('login.terms')}</Link>
             <span>|</span>
             <Link to="/privacy">{t('login.privacy')}</Link>

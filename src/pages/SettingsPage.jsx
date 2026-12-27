@@ -10,6 +10,7 @@ import { calcTotals, fxLines } from '../lib/pricing'
 import { useI18n } from '../lib/i18n'
 import { useTr } from '../lib/tr'
 import PosterButton from '../components/PosterButton'
+import AboutSection from '../components/AboutSection'
 import { enabledModules } from '../lib/features'
 
 const CURRENCIES = ['LKR', 'USD', 'EUR', 'GBP', 'INR']
@@ -535,10 +536,11 @@ export default function SettingsPage() {
             <div className="card st-card">
               <div className="card-head"><div className="card-title">SmartBiz</div></div>
               <div className="card-body">
+                <AboutSection />
+                <hr style={{ margin: '16px 0', opacity: .2 }} />
                 <div className="sf-detail">Tenant ID: {tenant?.id}</div>
                 <div className="sf-detail">Plan: {tenant?.plan}</div>
                 <div className="sf-detail">{staff?.name} ({staff?.role})</div>
-                <div style={{ marginTop: 16, fontSize: 12, color: 'var(--t3)' }}>SmartBiz — built for Sri Lankan restaurants and hotels 🇱🇰</div>
               </div>
             </div>
           )}
