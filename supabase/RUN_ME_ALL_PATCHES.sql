@@ -2046,3 +2046,49 @@ BEGIN
   RETURN COALESCE((SELECT max_users FROM tenant_billing WHERE tenant_id = p_id), 5);
 END $$;
 GRANT EXECUTE ON FUNCTION admin_user_limit(UUID, INT) TO authenticated;
+
+-- ===== PATCH 36: owner's automatic backup (read-only export with a secret key) =====
+CREATE TABLE IF NOT EXISTS tenant_backup_keys (
+  tenant_id UUID PRIMARY KEY REFERENCES tenants(id) ON DELETE CASCADE,
+  key_hash TEXT NOT NULL, created_at TIMESTAMPTZ DEFAULT now());
+ALTER TABLE tenant_backup_keys ENABLE ROW LEVEL SECURITY;   -- no policies: functions only
+
+CREATE OR REPLACE FUNCTION create_backup_key() RETURNS TEXT
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE t UUID; k TEXT;
+BEGIN
+  SELECT tenant_id INTO t FROM staff WHERE auth_id = auth.uid() AND role = 'owner' AND active IS NOT FALSE LIMIT 1;
+  IF t IS NULL THEN RAISE EXCEPTION 'Only the owner can set up backup'; END IF;
+  k := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+  INSERT INTO tenant_backup_keys (tenant_id, key_hash) VALUES (t, encode(sha256(convert_to(k,'UTF8')),'hex'))
+  ON CONFLICT (tenant_id) DO UPDATE SET key_hash = EXCLUDED.key_hash, created_at = now();
+  RETURN k;   -- shown once; a new key cancels the old one
+END $$;
+REVOKE ALL ON FUNCTION create_backup_key() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION create_backup_key() TO authenticated;
+
+-- p_table NULL → list of tables; otherwise up to 1000 rows of that table for the key's restaurant
+CREATE OR REPLACE FUNCTION export_backup(p_key TEXT, p_table TEXT DEFAULT NULL, p_offset INT DEFAULT 0)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE t UUID; names TEXT[]; cond TEXT; res JSONB;
+BEGIN
+  SELECT tenant_id INTO t FROM tenant_backup_keys WHERE key_hash = encode(sha256(convert_to(COALESCE(p_key,''),'UTF8')),'hex');
+  IF t IS NULL THEN RAISE EXCEPTION 'Invalid backup key'; END IF;
+  SELECT array_agg(c.table_name::text ORDER BY c.table_name) INTO names
+    FROM information_schema.columns c JOIN information_schema.tables x USING (table_schema, table_name)
+    WHERE c.table_schema = 'public' AND c.column_name = 'tenant_id' AND x.table_type = 'BASE TABLE'
+      AND c.table_name NOT IN ('platform_admins','tenant_billing','tenant_backup_keys','sync_queue');
+  names := names || ARRAY['menu_item_modifier_groups','order_item_modifiers'];
+  IF p_table IS NULL THEN RETURN to_jsonb(names); END IF;
+  IF NOT p_table = ANY(names) THEN RAISE EXCEPTION 'Unknown table'; END IF;
+  cond := CASE p_table
+    WHEN 'menu_item_modifier_groups' THEN 'r.menu_item_id IN (SELECT id FROM menu_items WHERE tenant_id = $1)'
+    WHEN 'order_item_modifiers' THEN 'r.order_item_id IN (SELECT id FROM order_items WHERE tenant_id = $1)'
+    ELSE 'r.tenant_id = $1' END;
+  -- logins, PINs and private links are never exported
+  EXECUTE format('SELECT COALESCE(jsonb_agg(to_jsonb(q) - ARRAY[''pin'',''auth_id'',''token'',''track_token'',''qr_code'',''push_sub'']), ''[]''::jsonb)
+                  FROM (SELECT r.* FROM %I r WHERE %s ORDER BY r.ctid LIMIT 1000 OFFSET $2) q', p_table, cond)
+    INTO res USING t, GREATEST(p_offset, 0);
+  RETURN res;
+END $$;
+GRANT EXECUTE ON FUNCTION export_backup(TEXT, TEXT, INT) TO anon, authenticated;

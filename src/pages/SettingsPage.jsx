@@ -11,6 +11,7 @@ import { useI18n } from '../lib/i18n'
 import { useTr } from '../lib/tr'
 import PosterButton from '../components/PosterButton'
 import AboutSection from '../components/AboutSection'
+import BackupCard from '../components/BackupCard'
 import { enabledModules } from '../lib/features'
 
 const CURRENCIES = ['LKR', 'USD', 'EUR', 'GBP', 'INR']
@@ -506,6 +507,8 @@ export default function SettingsPage() {
               </div>
             </div>
           )}
+
+          {tab === 'security' && isOwner && <BackupCard />}
 
           {tab === 'plan' && (
             <div className="card st-card">
