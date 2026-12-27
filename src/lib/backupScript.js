@@ -47,6 +47,7 @@ function backup() {
     const f = old.next();
     if (f.getName().indexOf('smartbiz-backup-') === 0 && Date.now() - f.getDateCreated().getTime() > 30 * 864e5) f.setTrashed(true);
   }
+  GmailApp.search('from:me to:me subject:smartbiz-backup older_than:30d').forEach(t => t.moveToTrash());   // old backup mails
   if (zip.getBytes().length < 20e6) MailApp.sendEmail(Session.getEffectiveUser().getEmail(), name, 'Your SmartBiz backup is attached.', { attachments: [zip] });
 }
 `
