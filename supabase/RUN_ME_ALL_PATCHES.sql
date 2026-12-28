@@ -1888,7 +1888,7 @@ BEGIN
       ELSIF TG_OP = 'UPDATE' AND (o->>'total') IS DISTINCT FROM (n->>'total') THEN act := 'bill changed'; det := (n->>'bill_number') || ': ' || (o->>'total') || ' → ' || (n->>'total'); amt := (n->>'total')::numeric; END IF;
     ELSIF TG_TABLE_NAME = 'menu_items' THEN
       IF TG_OP = 'DELETE' THEN act := 'menu item deleted'; det := o->>'name'; amt := (o->>'price')::numeric;
-      ELSIF (o->>'price') IS DISTINCT FROM (n->>'price') THEN act := 'price changed'; det := (n->>'name') || ': ' || (o->>'price') || ' → ' || (n->>'price'); amt := (n->>'price')::numeric; END IF;
+      ELSIF TG_OP = 'UPDATE' AND (o->>'price') IS DISTINCT FROM (n->>'price') THEN act := 'price changed'; det := (n->>'name') || ': ' || (o->>'price') || ' → ' || (n->>'price'); amt := (n->>'price')::numeric; END IF;
     ELSIF TG_TABLE_NAME = 'staff' THEN
       IF TG_OP = 'INSERT' THEN act := 'staff added'; ELSIF TG_OP = 'DELETE' THEN act := 'staff removed';
       ELSIF (o->>'role') IS DISTINCT FROM (n->>'role') OR (o->>'active') IS DISTINCT FROM (n->>'active') THEN act := 'staff changed'; END IF;
@@ -1901,7 +1901,7 @@ BEGIN
     END IF;
     IF act IS NOT NULL THEN
       INSERT INTO audit_log (tenant_id, staff_name, area, action, detail, amount)
-      VALUES ((r->>'tenant_id')::uuid, (SELECT name FROM staff WHERE auth_id = auth.uid() LIMIT 1), TG_TABLE_NAME, act, det, amt);
+      VALUES ((r->>'tenant_id')::uuid, COALESCE((SELECT name FROM staff WHERE auth_id = auth.uid() LIMIT 1), CASE WHEN is_platform_admin() THEN 'SmartBiz admin' END), TG_TABLE_NAME, act, det, amt);
     END IF;
   EXCEPTION WHEN OTHERS THEN RAISE WARNING 'audit failed: %', SQLERRM;
   END;
@@ -2084,6 +2084,7 @@ BEGIN
   cond := CASE p_table
     WHEN 'menu_item_modifier_groups' THEN 'r.menu_item_id IN (SELECT id FROM menu_items WHERE tenant_id = $1)'
     WHEN 'order_item_modifiers' THEN 'r.order_item_id IN (SELECT id FROM order_items WHERE tenant_id = $1)'
+    WHEN 'audit_log' THEN 'r.tenant_id = $1 AND r.area <> ''admin'''
     ELSE 'r.tenant_id = $1' END;
   -- logins, PINs and private links are never exported
   EXECUTE format('SELECT COALESCE(jsonb_agg(to_jsonb(q) - ARRAY[''pin'',''auth_id'',''token'',''track_token'',''qr_code'',''push_sub'']), ''[]''::jsonb)
@@ -2092,3 +2093,67 @@ BEGIN
   RETURN res;
 END $$;
 GRANT EXECUTE ON FUNCTION export_backup(TEXT, TEXT, INT) TO anon, authenticated;
+
+-- ===== PATCH 37: Super Admin audit log + overview =====
+DELETE FROM audit_log WHERE area = 'menu_items' AND action = 'price changed' AND detail IS NULL;  -- false rows from an old bug
+
+-- SmartBiz-only entries (area 'admin') are hidden from restaurant owners
+DROP POLICY IF EXISTS audit_sel ON audit_log;
+CREATE POLICY audit_sel ON audit_log FOR SELECT TO authenticated
+  USING (tenant_id = get_tenant_id() AND my_role() = 'owner' AND area <> 'admin');
+
+CREATE OR REPLACE FUNCTION audit_admin_row() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE o JSONB := '{}'; n JSONB := '{}'; r JSONB; tid UUID; det TEXT; act TEXT;
+BEGIN
+  BEGIN   -- logging must never block the change
+    IF TG_OP <> 'INSERT' THEN o := to_jsonb(OLD); END IF;
+    IF TG_OP <> 'DELETE' THEN n := to_jsonb(NEW); END IF;
+    r := CASE WHEN TG_OP = 'DELETE' THEN o ELSE n END;
+    IF TG_TABLE_NAME = 'tenants' THEN
+      tid := (r->>'id')::uuid;
+      IF TG_OP = 'INSERT' THEN act := 'restaurant created'; det := r->>'name';
+      ELSIF TG_OP = 'DELETE' THEN act := 'restaurant deleted'; det := r->>'name';
+      ELSE act := 'restaurant changed';
+        SELECT string_agg(k || ': ' || COALESCE(o->>k,'-') || ' → ' || COALESCE(n->>k,'-'), '; ') INTO det
+          FROM unnest(ARRAY['name','slug','plan','features','active']) k WHERE o->k IS DISTINCT FROM n->k;
+      END IF;
+    ELSE
+      tid := (r->>'tenant_id')::uuid; act := 'billing / limits';
+      SELECT string_agg(k || ': ' || COALESCE(o->>k,'-') || ' → ' || COALESCE(n->>k,'-'), '; ') INTO det
+        FROM jsonb_object_keys(r) k WHERE k NOT IN ('tenant_id','updated_at') AND o->k IS DISTINCT FROM n->k;
+    END IF;
+    IF det IS NOT NULL THEN
+      INSERT INTO audit_log (tenant_id, staff_name, area, action, detail)
+      VALUES (tid, COALESCE((SELECT email FROM auth.users WHERE id = auth.uid()), 'SQL Editor'), 'admin', act, det);
+    END IF;
+  EXCEPTION WHEN OTHERS THEN RAISE WARNING 'audit failed: %', SQLERRM;
+  END;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS trg_audit_admin ON tenants;
+CREATE TRIGGER trg_audit_admin AFTER INSERT OR UPDATE OR DELETE ON tenants FOR EACH ROW EXECUTE FUNCTION audit_admin_row();
+DROP TRIGGER IF EXISTS trg_audit_admin ON tenant_billing;
+CREATE TRIGGER trg_audit_admin AFTER INSERT OR UPDATE ON tenant_billing FOR EACH ROW EXECUTE FUNCTION audit_admin_row();
+
+CREATE OR REPLACE FUNCTION admin_audit(p_tenant UUID DEFAULT NULL) RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT is_platform_admin() THEN RAISE EXCEPTION 'Not allowed'; END IF;
+  RETURN COALESCE((SELECT jsonb_agg(to_jsonb(q)) FROM (
+    SELECT a.id, a.created_at, a.staff_name, a.area, a.action, a.detail, a.amount, t.name AS restaurant
+    FROM audit_log a LEFT JOIN tenants t ON t.id = a.tenant_id
+    WHERE p_tenant IS NULL OR a.tenant_id = p_tenant ORDER BY a.created_at DESC, a.id DESC LIMIT 300) q), '[]'::jsonb);
+END $$;
+GRANT EXECUTE ON FUNCTION admin_audit(UUID) TO authenticated;
+
+CREATE OR REPLACE FUNCTION admin_overview() RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT is_platform_admin() THEN RAISE EXCEPTION 'Not allowed'; END IF;
+  RETURN COALESCE((SELECT jsonb_agg(to_jsonb(q) ORDER BY q.orders30 DESC, q.name) FROM (
+    SELECT t.id, t.name, t.active, tenant_logins_used(t.id) AS logins,
+      (SELECT count(*) FROM orders o WHERE o.tenant_id = t.id AND o.created_at > now() - interval '30 days') AS orders30,
+      (SELECT max(o.created_at) FROM orders o WHERE o.tenant_id = t.id) AS last_order
+    FROM tenants t) q), '[]'::jsonb);
+END $$;
+GRANT EXECUTE ON FUNCTION admin_overview() TO authenticated;
