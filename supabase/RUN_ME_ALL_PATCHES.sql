@@ -2157,3 +2157,42 @@ BEGIN
     FROM tenants t) q), '[]'::jsonb);
 END $$;
 GRANT EXECUTE ON FUNCTION admin_overview() TO authenticated;
+
+-- ===== PATCH 38: log more deletions + Super Admin profile =====
+CREATE OR REPLACE FUNCTION audit_delete_row() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE o JSONB := to_jsonb(OLD);
+BEGIN
+  BEGIN   -- logging must never block the delete
+    IF EXISTS (SELECT 1 FROM tenants WHERE id = (o->>'tenant_id')::uuid) THEN
+      INSERT INTO audit_log (tenant_id, staff_name, area, action, detail, amount)
+      VALUES ((o->>'tenant_id')::uuid,
+        COALESCE((SELECT name FROM staff WHERE auth_id = auth.uid() LIMIT 1), CASE WHEN is_platform_admin() THEN 'SmartBiz admin' END),
+        TG_TABLE_NAME, replace(TG_TABLE_NAME, '_', ' ') || ' deleted',
+        COALESCE(o->>'name', o->>'order_number', o->>'table_number', o->>'room_number', o->>'customer', o->>'id'),
+        COALESCE(o->>'total', o->>'amount')::numeric);
+    END IF;
+  EXCEPTION WHEN OTHERS THEN RAISE WARNING 'audit failed: %', SQLERRM;
+  END;
+  RETURN NULL;
+END $$;
+DO $$ DECLARE t TEXT; BEGIN
+  FOREACH t IN ARRAY ARRAY['orders','inventory_items','customers','rooms','restaurant_tables','menu_categories','suppliers','purchases','events','event_payments','stays','delivery_riders'] LOOP
+    IF to_regclass('public.'||t) IS NOT NULL THEN
+      EXECUTE format('DROP TRIGGER IF EXISTS trg_audit_del ON %I', t);
+      EXECUTE format('CREATE TRIGGER trg_audit_del AFTER DELETE ON %I FOR EACH ROW EXECUTE FUNCTION audit_delete_row()', t);
+    END IF;
+  END LOOP;
+END $$;
+
+ALTER TABLE platform_admins ADD COLUMN IF NOT EXISTS profile JSONB NOT NULL DEFAULT '{}';
+CREATE OR REPLACE FUNCTION admin_profile(p JSONB DEFAULT NULL) RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT is_platform_admin() THEN RAISE EXCEPTION 'Not allowed'; END IF;
+  IF p IS NOT NULL THEN
+    IF length(p::text) > 300000 THEN RAISE EXCEPTION 'Photo is too large'; END IF;
+    UPDATE platform_admins SET profile = p WHERE auth_id = auth.uid();
+  END IF;
+  RETURN (SELECT profile FROM platform_admins WHERE auth_id = auth.uid());
+END $$;
+GRANT EXECUTE ON FUNCTION admin_profile(JSONB) TO authenticated;

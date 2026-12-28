@@ -69,6 +69,15 @@ export default function AppShell() {
   const mod = moduleForPath(location.pathname)
   const allowed = !mod || enabled.has(mod)
 
+  // details that the "Report a problem" widget attaches to each report
+  useEffect(() => {
+    window.SBReportContext = () => ({
+      Business: tenant?.name, Tenant: tenant?.id, User: staff?.name, Role: staff?.role,
+      Time: new Date().toLocaleString('en-GB', { timeZone: 'Asia/Colombo' }),
+    })
+    return () => { delete window.SBReportContext }
+  }, [tenant, staff])
+
   useEffect(() => {
     if (window.innerWidth <= 768) setSidebarOpen(false)
     supabase.rpc('is_platform_admin').then(({ data }) => setIsAdmin(!!data))

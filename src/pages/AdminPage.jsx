@@ -9,6 +9,7 @@ import { uploadImage } from '../lib/image'
 import LogoMark from '../components/Logo'
 import AdminFeedback from '../components/AdminFeedback'
 import AdminAudit from '../components/AdminAudit'
+import AdminProfile from '../components/AdminProfile'
 import { useStore } from '../store/useStore'
 import './AdminPage.css'
 
@@ -43,6 +44,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 export default function AdminPage() {
   const [showFb, setShowFb] = useState(false)
   const [showAudit, setShowAudit] = useState(false)
+  const [showMe, setShowMe] = useState(false)
   const navigate = useNavigate()
 
   async function handleLogout() {
@@ -251,12 +253,14 @@ export default function AdminPage() {
         <button className="adm-btn pri" onClick={() => setShowNew(s => !s)}>{showNew ? '✕ Close' : '➕ New restaurant'}</button>
         <button className="adm-btn" onClick={() => setShowFb(v => !v)}>{showFb ? '✕ Feedback' : '⭐ Feedback'}</button>
         <button className="adm-btn" onClick={() => setShowAudit(v => !v)}>{showAudit ? '✕ Activity' : '📋 Activity'}</button>
+        <button className="adm-btn" onClick={() => setShowMe(v => !v)}>{showMe ? '✕ Profile' : '👤 Profile'}</button>
         <button className="adm-btn" onClick={() => navigate('/dashboard')}>← App</button>
         <button className="adm-btn danger" onClick={handleLogout}>↩ Logout</button>
       </div>
 
       {showFb && <AdminFeedback tenants={rows} />}
       {showAudit && <AdminAudit tenants={rows} />}
+      {showMe && <AdminProfile />}
 
       {showNew && (
         <form className="adm-card" onSubmit={createRestaurant}>
