@@ -13,6 +13,8 @@ export default function AppFooter({ staff, tenant }) {
       <footer className="app-foot">
         <span>{t('login.rights').replace(/\.$/, '')} SmartBiz RMS {new Date().getFullYear()}</span>
         <i>|</i>
+        <Link to="/profile">My profile</Link>
+        <i>|</i>
         <Link to="/about">About</Link>
         <i>|</i>
         <Link to="/terms">{t('login.terms')}</Link>

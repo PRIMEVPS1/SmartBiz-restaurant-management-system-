@@ -122,10 +122,14 @@ export default function FrontDeskPage() {
         </div>
       )}
 
-      {room && !stay && !['available', 'reserved'].includes(room.status) && (
-        <button className="btn btn-primary" disabled={busy} onClick={() => run(supabase.from('rooms').update({ status: 'available' }).eq('id', room.id), L('Room ready', 'කාමරය ලෑස්තියි', 'அறை தயார்'))}>
-          ✓ {room.number} — {L('Mark as ready', 'ලෑස්තියි කියලා දාන්න', 'தயார் எனக் குறி')}
-        </button>
+      {room && !stay && (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          <b>{room.number} · {L('Room status', 'කාමරයේ තත්ත්වය', 'அறை நிலை')}:</b>
+          {[['available', L('Ready', 'ලෑස්තියි', 'தயார்')], ['cleaning', L('Cleaning', 'පිරිසිදු කරනවා', 'சுத்தம்')], ['maintenance', L('Maintenance', 'අලුත්වැඩියා', 'பராமரிப்பு')]].map(([k, label]) => (
+            <button key={k} className={`btn ${room.status === k ? 'btn-primary' : 'btn-ghost'}`} disabled={busy || room.status === k}
+              onClick={() => run(supabase.from('rooms').update({ status: k }).eq('id', room.id), label)}>{label}</button>
+          ))}
+        </div>
       )}
       <details>
         <summary>📅 {L('Room calendar', 'කාමර calendar', 'அறை நாட்காட்டி')}</summary>

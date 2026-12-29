@@ -1,6 +1,7 @@
 // src/components/FolioPrint.jsx — printable room bill
 import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
+import { contactLines, thankYou } from '../lib/billHeader'
 
 const CSS = `.folio-print{display:none}
 @media print{
@@ -25,8 +26,9 @@ export default function FolioPrint({ tenant, stay, room, bill, onDone }) {
   return createPortal(
     <div className="folio-print">
       <style>{CSS}</style>
+      {tenant.logo_url && <img src={tenant.logo_url} alt="" style={{ display: 'block', margin: '0 auto', maxHeight: 70, maxWidth: 180 }} />}
       <h2>{tenant.name}</h2>
-      <p>{tenant.address} {tenant.phone}</p>
+      {contactLines(tenant).map(x => <p key={x}>{x}</p>)}
       <p><b>{stay.status === 'closed' ? 'ROOM BILL' : 'PRO-FORMA BILL'}</b></p>
       <p>Room {room?.number} · {stay.guest_name} · {day(stay.check_in)} – {day(stay.check_out || Date.now())}</p>
       <hr />
@@ -39,6 +41,6 @@ export default function FolioPrint({ tenant, stay, room, bill, onDone }) {
       <Row a="TOTAL" b={bill.total} bold />
       {items.filter(i => i.kind === 'payment').map(i => <Row key={i.id} a={`Paid (${i.method})`} b={i.amount} />)}
       <Row a="Balance" b={bill.total - bill.paid} bold />
-      <p>Thank you!</p>
+      <p>{thankYou(tenant)}</p>
     </div>, document.body)
 }

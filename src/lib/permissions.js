@@ -4,6 +4,7 @@
 const ALL_STAFF = ['owner', 'manager', 'cashier', 'waiter', 'kitchen', 'receptionist']
 
 export const ROLE_ACCESS = {
+  '/profile':      ALL_STAFF,
   '/dashboard':    ['owner', 'manager', 'cashier'],
   '/tables':       ['owner', 'manager', 'cashier', 'waiter', 'receptionist'],
   '/orders':       ['owner', 'manager', 'cashier', 'waiter', 'kitchen'],

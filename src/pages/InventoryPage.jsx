@@ -6,6 +6,7 @@ import toast from 'react-hot-toast'
 import { Plus, RefreshCw, Search, X, Pencil, Trash2, ArrowUpDown, AlertTriangle, Package, ClipboardList, ChefHat, Truck } from 'lucide-react'
 import { useI18n } from '../lib/i18n'
 import { RecipesTab, IssueTab } from './InventoryExtras'
+import SuppliersTab from './SuppliersTab'
 import './InventoryPage.css'
 
 const UNITS      = ['kg','g','L','ml','pcs','dozen','box','bottle','bag','can']
@@ -26,6 +27,10 @@ export default function InventoryPage() {
   const [itemModal,  setItemModal]  = useState(null)
   const [logModal,   setLogModal]   = useState(null)
   const [delConfirm, setDelConfirm] = useState(null)
+  const [openId,     setOpenId]     = useState(null)   // phone list: tapped item
+  const [suppliers,  setSuppliers]  = useState([])
+  const [newSup,     setNewSup]     = useState(null)   // { name, phone } while adding a supplier
+  const [filterSup,  setFilterSup]  = useState('all')
   const [itemForm,   setItemForm]   = useState(EMPTY_ITEM)
   const [logForm,    setLogForm]    = useState(EMPTY_LOG)
   const [saving,     setSaving]     = useState(false)
@@ -42,16 +47,35 @@ export default function InventoryPage() {
       if (itemRes.error) throw itemRes.error
       if (logRes.error)  throw logRes.error
       setItems(itemRes.data || [])
+      const sup = await supabase.from('suppliers').select('name,phone').eq('tenant_id', tenant.id).order('name')
+      setSuppliers(sup.data || [])
       setLog(logRes.data   || [])
     } catch(e) { toast.error('Failed to load inventory: ' + e.message) }
     finally { setLoading(false) }
   }
 
-  function openAddItem() { setItemForm({ ...EMPTY_ITEM }); setItemModal('add') }
+  async function loadSuppliers() {
+    const { data } = await supabase.from('suppliers').select('name,phone').eq('tenant_id', tenant.id).order('name')
+    if (data) setSuppliers(data)
+  }
+  function openAddItem() { loadSuppliers(); setNewSup(null); setItemForm({ ...EMPTY_ITEM }); setItemModal('add') }
   function openEditItem(item) {
+    setNewSup(null)
+    loadSuppliers()
     setItemForm({ name: item.name, category: item.category, unit: item.unit, quantity: item.quantity,
       min_quantity: item.min_quantity, cost_per_unit: item.cost_per_unit, supplier: item.supplier || '' })
     setItemModal(item)
+  }
+
+  async function addSupplier() {
+    const name = newSup?.name.trim()
+    if (!name) return toast.error('Supplier name required')
+    if (!suppliers.some(s => s.name.toLowerCase() === name.toLowerCase())) {
+      const { error } = await supabase.from('suppliers').insert({ tenant_id: tenant.id, name, phone: newSup.phone.trim() || null })
+      if (error) return toast.error(error.message)
+      setSuppliers(x => [...x, { name, phone: newSup.phone.trim() }].sort((a, b) => a.name.localeCompare(b.name)))
+    }
+    setItemForm(f => ({ ...f, supplier: name })); setNewSup(null)
   }
 
   async function saveItem() {
@@ -112,9 +136,10 @@ export default function InventoryPage() {
     const matchCat    = filterCat   === 'all' || item.category === filterCat
     const isLow       = item.quantity <= item.min_quantity
     const matchStock  = filterStock === 'all' || (filterStock === 'low' ? isLow : !isLow)
-    return matchSearch && matchCat && matchStock
+    return matchSearch && matchCat && matchStock && (filterSup === 'all' || item.supplier === filterSup)
   })
 
+  const supNames    = [...new Set([...suppliers.map(s => s.name), ...items.map(i => i.supplier).filter(Boolean)])].sort()
   const totalItems  = items.length
   const lowStock    = items.filter(i => i.quantity <= i.min_quantity && i.min_quantity > 0).length
   const totalValue  = items.reduce((s, i) => s + (i.quantity * i.cost_per_unit), 0)
@@ -152,12 +177,14 @@ export default function InventoryPage() {
       <div className="inv-tabs">
         <button className={`inv-tab ${activeTab==='stock'?'active':''}`} onClick={() => setActiveTab('stock')}><Package size={16} /> {t('inv.tab.stock')}</button>
         <button className={`inv-tab ${activeTab==='log'?'active':''}`}   onClick={() => setActiveTab('log')}><ClipboardList size={16} /> {t('inv.tab.log')}</button>
+        <button className={`inv-tab ${activeTab==='suppliers'?'active':''}`} onClick={() => setActiveTab('suppliers')}><Truck size={16} /> Suppliers</button>
         {(tenant?.inventory_mode === 'recipe' || tenant?.inventory_mode === 'issue') &&
           <button className={`inv-tab ${activeTab==='recipes'?'active':''}`} onClick={() => setActiveTab('recipes')}><ChefHat size={16} /> {t('inv.tab.recipes')}</button>}
         {tenant?.inventory_mode === 'issue' &&
           <button className={`inv-tab ${activeTab==='issue'?'active':''}`} onClick={() => setActiveTab('issue')}><Truck size={16} /> {t('inv.tab.issue')}</button>}
       </div>
 
+      {activeTab === 'suppliers' && <SuppliersTab tenant={tenant} items={items} reload={loadAll} />}
       {activeTab === 'recipes' && <RecipesTab tenant={tenant} items={items} />}
       {activeTab === 'issue'   && <IssueTab tenant={tenant} staff={staff} items={items} reload={loadAll} />}
 
@@ -178,6 +205,10 @@ export default function InventoryPage() {
               <option value="all">{t('inv.allCats')}</option>
               {CATEGORIES.map(c => <option key={c} value={c}>{t('inv.cat.' + c)}</option>)}
             </select>
+            <select className="mn-select" value={filterSup} onChange={e => setFilterSup(e.target.value)}>
+              <option value="all">All suppliers</option>
+              {supNames.map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
           </div>
 
           {lowStock > 0 && filterStock === 'all' && (
@@ -193,7 +224,7 @@ export default function InventoryPage() {
             </div>
           ) : (
             <div className="inv-table-wrap">
-              <table className="inv-table">
+              <table className="inv-table inv-compact">
                 <thead>
                   <tr><th>{t('inv.c.item')}</th><th>{t('inv.c.category')}</th><th>{t('inv.c.stock')}</th><th>{t('inv.c.min')}</th><th>{t('inv.c.status')}</th><th>{t('inv.c.cost')}</th><th>{t('inv.c.value')}</th><th>{t('inv.c.supplier')}</th><th>{t('inv.c.actions')}</th></tr>
                 </thead>
@@ -202,7 +233,8 @@ export default function InventoryPage() {
                     const st  = stockStatus(item)
                     const val = item.quantity * item.cost_per_unit
                     return (
-                      <tr key={item.id} className={st === 'empty' || st === 'low' ? 'row-warn' : ''}>
+                      <tr key={item.id} className={`${st === 'empty' || st === 'low' ? 'row-warn' : ''} ${openId === item.id ? 'open' : ''}`}
+                        onClick={e => { if (!e.target.closest('button')) setOpenId(openId === item.id ? null : item.id) }}>
                         <td className="it-name" data-label={t('inv.c.item')}><span className="inv-item-name">{item.name}</span></td>
                         <td data-label={t('inv.c.category')}><span className="inv-cat-badge">{t('inv.cat.' + item.category) || item.category}</span></td>
                         <td className="inv-qty" data-label={t('inv.c.stock')}><span className={`qty-val ${st}`}>{fmtQty(item)}</span></td>
@@ -288,7 +320,19 @@ export default function InventoryPage() {
                   </div>
                   <div className="mn-field">
                     <label>{t('inv.m.supplier')}</label>
-                    <input className="mn-input" placeholder={t('inv.m.supplierPh')} value={itemForm.supplier} onChange={e => setItemForm(f=>({...f,supplier:e.target.value}))} />
+                    <select className="mn-input" value={itemForm.supplier} onChange={e => setItemForm(f=>({...f,supplier:e.target.value}))}>
+                      <option value="">—</option>
+                      {supNames.concat(itemForm.supplier && !supNames.includes(itemForm.supplier) ? [itemForm.supplier] : []).map(n => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                    {newSup ? (
+                      <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
+                        <input className="mn-input" placeholder="Supplier name" value={newSup.name} onChange={e => setNewSup(s => ({ ...s, name: e.target.value }))} />
+                        <input className="mn-input" type="tel" placeholder="Phone" value={newSup.phone} onChange={e => setNewSup(s => ({ ...s, phone: e.target.value }))} />
+                        <button type="button" className="btn btn-primary" onClick={addSupplier}>💾 Save supplier</button>
+                      </div>
+                    ) : (
+                      <button type="button" className="btn" style={{ marginTop: 8 }} onClick={() => setNewSup({ name: '', phone: '' })}>➕ New supplier</button>
+                    )}
                   </div>
                 </div>
                 <div>

@@ -2196,3 +2196,58 @@ BEGIN
   RETURN (SELECT profile FROM platform_admins WHERE auth_id = auth.uid());
 END $$;
 GRANT EXECUTE ON FUNCTION admin_profile(JSONB) TO authenticated;
+
+-- ===== PATCH 39: website address for bill headers =====
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS website TEXT;
+
+-- ===== PATCH 40: more supplier details =====
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS email TEXT;
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS address TEXT;
+ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS notes TEXT;
+
+-- ===== PATCH 41: own profile, auto-saved customers, banquet menu packages =====
+CREATE OR REPLACE FUNCTION update_my_profile(p_name TEXT, p_phone TEXT) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF COALESCE(trim(p_name), '') = '' THEN RAISE EXCEPTION 'Name is required'; END IF;
+  UPDATE staff SET name = left(trim(p_name), 80), phone = NULLIF(left(trim(COALESCE(p_phone,'')), 30), '') WHERE auth_id = auth.uid();
+END $$;
+GRANT EXECUTE ON FUNCTION update_my_profile(TEXT, TEXT) TO authenticated;
+
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS id_no TEXT;
+-- guests, banquet and online-order customers are saved by phone or NIC/passport
+CREATE OR REPLACE FUNCTION save_customer_row() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE r JSONB := to_jsonb(NEW); nm TEXT; ph TEXT; idn TEXT; tid UUID; cid UUID;
+BEGIN
+  BEGIN   -- must never block the booking or order
+    nm := NULLIF(trim(COALESCE(r->>'guest_name', r->>'customer_name', r->>'customer', '')), '');
+    ph := NULLIF(trim(COALESCE(r->>'guest_phone', r->>'customer_phone', r->>'phone', '')), '');
+    idn := NULLIF(trim(COALESCE(r->>'id_no', '')), '');
+    tid := (r->>'tenant_id')::uuid;
+    IF nm IS NULL OR (ph IS NULL AND idn IS NULL) THEN RETURN NULL; END IF;
+    SELECT id INTO cid FROM customers WHERE tenant_id = tid AND ((ph IS NOT NULL AND phone = ph) OR (idn IS NOT NULL AND id_no = idn)) LIMIT 1;
+    IF cid IS NULL THEN INSERT INTO customers (tenant_id, name, phone, id_no) VALUES (tid, nm, ph, idn);
+    ELSE UPDATE customers SET id_no = COALESCE(id_no, idn), phone = COALESCE(phone, ph) WHERE id = cid; END IF;
+  EXCEPTION WHEN OTHERS THEN RAISE WARNING 'customer save failed: %', SQLERRM;
+  END;
+  RETURN NULL;
+END $$;
+DO $$ DECLARE t TEXT; BEGIN
+  FOREACH t IN ARRAY ARRAY['stays','events','orders'] LOOP
+    IF to_regclass('public.'||t) IS NOT NULL THEN
+      EXECUTE format('DROP TRIGGER IF EXISTS trg_save_customer ON %I', t);
+      EXECUTE format('CREATE TRIGGER trg_save_customer AFTER INSERT ON %I FOR EACH ROW EXECUTE FUNCTION save_customer_row()', t);
+    END IF;
+  END LOOP;
+END $$;
+
+CREATE TABLE IF NOT EXISTS banquet_packages (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, price NUMERIC(12,2) NOT NULL CHECK (price >= 0), items TEXT, created_at TIMESTAMPTZ DEFAULT now());
+ALTER TABLE banquet_packages ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS bpk_sel ON banquet_packages;
+CREATE POLICY bpk_sel ON banquet_packages FOR SELECT TO authenticated USING (tenant_id = get_tenant_id());
+DROP POLICY IF EXISTS bpk_write ON banquet_packages;
+CREATE POLICY bpk_write ON banquet_packages FOR ALL TO authenticated
+  USING (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager'))
+  WITH CHECK (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager'));

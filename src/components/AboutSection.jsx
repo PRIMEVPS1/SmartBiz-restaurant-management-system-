@@ -1,6 +1,7 @@
 // src/components/AboutSection.jsx — about the software and the company (EN / සිං / த)
 import { Link } from 'react-router-dom'
 import { useTr } from '../lib/tr'
+import LogoMark from './Logo'
 import { SUPPORT } from '../lib/support'
 
 export default function AboutSection() {
@@ -25,6 +26,7 @@ export default function AboutSection() {
   return (
     <div style={{ display: 'grid', gap: 14, lineHeight: 1.6 }}>
       <div>
+        <LogoMark size={56} />
         <h3 style={{ margin: '0 0 6px' }}>SmartBiz Restaurant &amp; Hotel Management System</h3>
         <p style={{ margin: 0 }}>{L('One web system for restaurants, hotels and banquet halls: from the customer\'s order to the kitchen, the bill, the stock and the reports. It runs in the browser on phones, tablets and computers. Available features depend on your plan.',
           'අවන්හල්, හෝටල් සහ banquet ශාලා සඳහා එකම web පද්ධතියක්: පාරිභෝගිකයාගේ ඇණවුමේ සිට කුස්සිය, බිල, තොග සහ වාර්තා දක්වා. දුරකථන, tablet සහ පරිගණකවල browser එකෙන් ක්‍රියා කරයි. ලැබෙන පහසුකම් ඔබේ plan එක අනුව වෙනස් වේ.',
@@ -50,6 +52,7 @@ export default function AboutSection() {
           'ශ්‍රී ලංකාවේ කුඩා සහ මධ්‍ය පරිමාණ ව්‍යාපාරවලට සරල, තේරුම් ගන්න ලේසි, තමන්ගේම භාෂාවෙන් සහාය ලැබෙන මෘදුකාංග අවශ්‍ය නිසා SmartBiz ආරම්භ විය. අපගේ පද්ධති ඔබේ ව්‍යාපාරයට ගැළපෙනවාදැයි නොමිලේ demo එකකින් බලන්න.',
           'இலங்கையின் சிறு, நடுத்தர வணிகங்களுக்கு எளிமையான, எளிதில் புரியும், சொந்த மொழியில் ஆதரவு கிடைக்கும் மென்பொருள் தேவை என்பதால் SmartBiz தொடங்கப்பட்டது. எங்கள் அமைப்புகள் உங்கள் வணிகத்திற்குப் பொருந்துமா என்பதை இலவச demo மூலம் பாருங்கள்.')}</p>
       </div>
+      <div><a href="https://www.facebook.com/share/1A43FqqZd6/" target="_blank" rel="noreferrer">📘 Facebook page</a></div>
       <div>
         <Link to="/terms">{L('Terms & Conditions', 'නියම සහ කොන්දේසි', 'விதிமுறைகள்')}</Link>{' · '}
         <Link to="/privacy">{L('Privacy Policy', 'පෞද්ගලිකත්ව ප්‍රතිපත්තිය', 'தனியுரிமைக் கொள்கை')}</Link>

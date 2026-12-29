@@ -1,4 +1,5 @@
 // src/pages/BillingPage.jsx — Full POS with Split Billing + Inventory auto-deduct
+import { contactLines, thankYou } from '../lib/billHeader'
 import { createPortal } from 'react-dom'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
@@ -345,8 +346,7 @@ export default function BillingPage() {
     const L = []
     const c = (text, o = {}) => L.push({ text, align: 'center', ...o })
     c(tenant?.name || 'SmartBiz', { bold: true, size: 2 })
-    if (tenant?.address) c(tenant.address)
-    if (tenant?.phone) c('Tel: ' + tenant.phone)
+    contactLines(tenant).forEach(x => c(x))
     if (vatOn(tenant) && tenant?.vat_number) c('VAT No: ' + tenant.vat_number)
     c(vatOn(tenant) ? 'TAX INVOICE' : 'RECEIPT', { bold: true })
     c(new Date().toLocaleString() + (order?.order_number ? ' ' + order.order_number : '') + (order?.restaurant_tables?.number ? ' T' + order.restaurant_tables.number : ''))
@@ -366,7 +366,7 @@ export default function BillingPage() {
     if (tipN > 0) L.push({ text: 'Tip', pair: m(tipN) })
     L.push({ text: 'Paid by', pair: PAY_METHODS.find(p => p.k === payMethod)?.label || payMethod })
     L.push({ rule: true })
-    c(tenant?.receipt_footer || 'Thank you! Come again.')
+    c(thankYou(tenant))
     c('Powered by SmartBiz')
     return { role: 'receipt', lines: L }
   }
@@ -720,8 +720,7 @@ export default function BillingPage() {
         <div className="receipt-head">
           {tenant?.logo_url && <img src={tenant.logo_url} alt="" className="receipt-logo" />}
           <div className="receipt-biz">{tenant?.name || 'SmartBiz'}</div>
-          {tenant?.address && <div className="receipt-addr">{tenant.address}</div>}
-          {tenant?.phone && <div className="receipt-addr">Tel: {tenant.phone}</div>}
+          {contactLines(tenant).map(x => <div key={x} className="receipt-addr">{x}</div>)}
           {vatOn(tenant) && tenant?.vat_number && <div className="receipt-addr">VAT No: {tenant.vat_number}</div>}
           <div className="receipt-addr" style={{ fontWeight: 700, marginTop: 2 }}>{vatOn(tenant) ? 'TAX INVOICE' : 'RECEIPT'}</div>
           <div className="receipt-addr">{new Date().toLocaleString()}{order?.order_number ? ` · ${order.order_number}` : ''}{order?.restaurant_tables?.number ? ` · Table ${order.restaurant_tables.number}` : ''}</div>
@@ -746,7 +745,7 @@ export default function BillingPage() {
         <div className="receipt-total"><span>TOTAL</span><span>Rs. {total.toFixed(2)}</span></div>
         {tipN > 0 && <div className="receipt-row"><span>Tip</span><span>Rs. {tipN.toFixed(2)}</span></div>}
         <div className="receipt-row"><span>Paid by</span><span>{(PAY_METHODS.find(p => p.k === payMethod)?.label || payMethod)}</span></div>
-        <div className="receipt-foot">{tenant?.receipt_footer || 'Thank you! Come again.'}<div className="receipt-powered">Powered by SmartBiz</div></div>
+        <div className="receipt-foot">{thankYou(tenant)}<div className="receipt-powered">Powered by SmartBiz</div></div>
       </div>, document.body)}
     </div>
   )

@@ -133,3 +133,11 @@
   .inv-table td.it-actions .inv-actions { justify-content:flex-end; }
   .inv-table td.inv-supplier { grid-column:1 / -1; }
 }
+
+/* phones: one line per item; tap to open the full card */
+@media(max-width:760px) {
+  .inv-compact tr { cursor:pointer; }
+  .inv-compact tr:not(.open) { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:11px 14px; margin-bottom:6px; border-radius:12px; }
+  .inv-compact tr:not(.open) td:not(.it-name):not(.inv-qty) { display:none; }
+  .inv-compact tr:not(.open) td.inv-qty::before { display:none; }
+}

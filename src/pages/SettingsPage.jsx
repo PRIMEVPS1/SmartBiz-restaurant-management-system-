@@ -35,7 +35,7 @@ const PRESETS = [
   { id: 'luxury', Icon: Crown,  vals: { order_accept_mode: 'cashier', inventory_mode: 'issue',  kds_kitchen_touch: true, kds_bar_touch: true, kds_warn_min: 8,  kds_urgent_min: 15, idle_logout_minutes: 5 },  cur: ['USD', 'EUR', 'GBP', 'AUD', 'INR'] },
 ]
 const BLANK = {
-  name: '', slug: '', address: '', phone: '', email: '',
+  name: '', slug: '', address: '', phone: '', email: '', website: '',
   currency: 'LKR', service_charge: 10, service_charge_enabled: true, tax_rate: 8,
   corkage_fee: 0, corkage_type: 'bottle', receipt_width: 80, receipt_footer: '',
   vat_enabled: false, vat_number: '', prices_include_vat: false, inventory_mode: 'simple', pay_qr_url: '',
@@ -48,7 +48,7 @@ const BLANK = {
 }
 const fromTenant = tn => ({
   ...BLANK,
-  name: tn.name || '', slug: tn.slug || '', address: tn.address || '', phone: tn.phone || '', email: tn.email || '',
+  name: tn.name || '', slug: tn.slug || '', address: tn.address || '', phone: tn.phone || '', email: tn.email || '', website: tn.website || '',
   currency: tn.currency || 'LKR', service_charge: tn.service_charge ?? 10, service_charge_enabled: tn.service_charge_enabled !== false, tax_rate: tn.tax_rate ?? 8,
   corkage_fee: tn.corkage_fee ?? 0, corkage_type: tn.corkage_type || 'bottle', receipt_width: tn.receipt_width || 80, receipt_footer: tn.receipt_footer || '',
   vat_enabled: !!tn.vat_enabled, vat_number: tn.vat_number || '', prices_include_vat: !!tn.prices_include_vat,
@@ -256,6 +256,7 @@ export default function SettingsPage() {
                   <Field label={t('st.phone')}><input className="mn-input" value={form.phone} onChange={e => set('phone', e.target.value)} disabled={dis} /></Field>
                   <Field label={t('st.email')}><input className="mn-input" type="email" value={form.email} onChange={e => set('email', e.target.value)} disabled={dis} /></Field>
                 </div>
+                <Field label="Website"><input className="mn-input" placeholder="www.example.lk" value={form.website} onChange={e => set('website', e.target.value)} disabled={dis} /></Field>
               </div>
             </div>
           )}

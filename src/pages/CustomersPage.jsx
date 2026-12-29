@@ -6,7 +6,7 @@ import toast from 'react-hot-toast'
 import { useTr } from '../lib/tr'
 import './CustomersPage.css'
 
-const EMPTY = { name:'', phone:'', email:'', notes:'' }
+const EMPTY = { name:'', phone:'', id_no:'', email:'', notes:'' }
 
 export default function CustomersPage() {
   const { L } = useTr()
@@ -33,7 +33,7 @@ export default function CustomersPage() {
   }
 
   function openAdd() { setForm({ ...EMPTY }); setModal('add') }
-  function openEdit(c) { setForm({ name:c.name, phone:c.phone||'', email:c.email||'', notes:c.notes||'' }); setModal(c) }
+  function openEdit(c) { setForm({ name:c.name, phone:c.phone||'', id_no:c.id_no||'', email:c.email||'', notes:c.notes||'' }); setModal(c) }
 
   async function save() {
     if (!form.name.trim()) { toast.error(L('Name required', 'නම අවශ්‍යයි', 'பெயர் தேவை')); return }
@@ -67,7 +67,7 @@ export default function CustomersPage() {
     finally    { setSaving(false) }
   }
 
-  let filtered = customers.filter(c => !search || c.name.toLowerCase().includes(search.toLowerCase()) || (c.phone||'').includes(search))
+  let filtered = customers.filter(c => !search || c.name.toLowerCase().includes(search.toLowerCase()) || (c.phone||'').includes(search) || (c.id_no||'').toLowerCase().includes(search.toLowerCase()))
   filtered = [...filtered].sort((a,b) => sortBy==='spent' ? b.total_spent-a.total_spent : sortBy==='points' ? b.loyalty_points-a.loyalty_points : b.visit_count-a.visit_count)
 
   const totalCustomers = customers.length
@@ -168,7 +168,8 @@ export default function CustomersPage() {
               <div className="mn-field"><label>{L('Name *', 'නම *', 'பெயர் *')}</label><input className="mn-input" value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} autoFocus /></div>
               <div className="mn-field-row">
                 <div className="mn-field"><label>{L('Phone', 'දුරකථන', 'தொலைபேசி')}</label><input className="mn-input" value={form.phone} onChange={e=>setForm(f=>({...f,phone:e.target.value}))} /></div>
-                <div className="mn-field"><label>{L('Email', 'විද්‍යුත් තැපෑල', 'மின்னஞ்சல்')}</label><input className="mn-input" type="email" value={form.email} onChange={e=>setForm(f=>({...f,email:e.target.value}))} /></div>
+                <div className="mn-field"><label>NIC / Passport</label><input className="mn-input" value={form.id_no} onChange={e=>setForm(f=>({...f,id_no:e.target.value}))} /></div>
+<div className="mn-field"><label>{L('Email', 'විද්‍යුත් තැපෑල', 'மின்னஞ்சல்')}</label><input className="mn-input" type="email" value={form.email} onChange={e=>setForm(f=>({...f,email:e.target.value}))} /></div>
               </div>
               <div className="mn-field"><label>{L('Notes', 'සටහන්', 'குறிப்புகள்')}</label><textarea className="mn-input mn-textarea" rows={2} value={form.notes} onChange={e=>setForm(f=>({...f,notes:e.target.value}))} /></div>
             </div>
