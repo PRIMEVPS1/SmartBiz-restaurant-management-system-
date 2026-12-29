@@ -59,7 +59,7 @@ export default function FrontDeskPage() {
 
   function checkIn() {
     if (!f.name?.trim()) return toast.error(L('Guest name?', 'අමුත්තාගේ නම?', 'விருந்தினர் பெயர்?'))
-    run(supabase.from('stays').insert({ tenant_id: tenant.id, room_id: room.id, reservation_id: f.res || null, guest_name: f.name.trim(), guest_phone: f.phone || null, id_no: f.idno || null, guests: Number(f.guests) || 1, rate: Number(f.rate ?? room.rate_per_night) || 0, expected_out: f.out || null }), L('Checked in', 'Check-in කළා', 'செக்-இன் ஆனது'))
+    run(supabase.from('stays').insert({ tenant_id: tenant.id, room_id: room.id, reservation_id: f.res || null, guest_name: f.name.trim(), guest_phone: f.phone || null, id_no: f.idno || null, address: f.address || null, nationality: f.nationality || null, guests: Number(f.guests) || 1, rate: Number(f.rate ?? room.rate_per_night) || 0, expected_out: f.out || null }), L('Checked in', 'Check-in කළා', 'செக்-இன் ஆனது'))
   }
   function add(kind) {
     const amount = Number(f.amt)
@@ -115,6 +115,8 @@ export default function FrontDeskPage() {
           {input('name', L('Guest name', 'අමුත්තාගේ නම', 'விருந்தினர் பெயர்'))}
           {input('phone', L('Phone', 'දුරකථනය', 'தொலைபேசி'), 'tel')}
           {input('idno', L('NIC / Passport', 'NIC / Passport', 'NIC / Passport'))}
+          {input('address', L('Home address', 'ලිපිනය', 'முகவரி'))}
+          {input('nationality', L('Nationality', 'ජාතිකත්වය (රට)', 'குடியுரிமை'))}
           {input('guests', L('Guests', 'අමුත්තන් ගණන', 'விருந்தினர்கள்'), 'number')}
           <label>{L('Rate per night', 'රාත්‍රියකට ගාස්තුව', 'ஒரு இரவுக்கு')} ({rs(room.rate_per_night)}){input('rate', String(room.rate_per_night), 'number')}</label>
           <label>{L('Expected check-out', 'පිටවෙන දිනය', 'வெளியேறும் தேதி')}{input('out', '', 'date')}</label>

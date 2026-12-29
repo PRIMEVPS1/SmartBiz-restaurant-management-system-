@@ -50,6 +50,8 @@ export default function BanquetPage() {
     const { advance, advance_method, ...booking } = f
     const adv = Number(advance) || 0
     if (adv < 0 || adv > Number(f.total)) return toast.error(L('Check the advance amount', 'Advance ගාණ බලන්න', 'முன்பணத் தொகையைச் சரிபார்க்கவும்'))
+    const menu = menus.find(x => x.id === menuId)
+    if (menu) Object.assign(booking, { menu_name: menu.name, menu_price: Number(menu.price), menu_items: menu.items })
     setBusy(true)
     const { data, error } = await supabase.from('events').insert({ ...booking, tenant_id: tenant.id, hall: f.hall.trim(), guests: Number(f.guests) || 0, total: Number(f.total) }).select().single()
     setBusy(false)
@@ -72,7 +74,7 @@ export default function BanquetPage() {
     w.document.write(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Banquet receipt</title>
 <style>body{font-family:sans-serif;max-width:420px;margin:auto;padding:16px}table{width:100%;border-collapse:collapse}td{padding:4px 0;border-bottom:1px solid #ddd}h2,p{text-align:center;margin:4px}</style>
 ${tenant.logo_url ? `<img src="${x(tenant.logo_url)}" style="display:block;margin:auto;max-height:70px;max-width:180px">` : ''}<h2>${x(tenant.name)}</h2>${contactLines(tenant).map(v => `<p>${x(v)}</p>`).join('')}<p><b>Banquet receipt</b></p><table>
-${row('Date', ev.event_date + ' (' + ev.session + ')')}${row('Hall', ev.hall)}${row('Customer', ev.customer)}${row('Phone', ev.phone)}${row('Guests', ev.guests)}${row('Notes', ev.notes)}
+${row('Date', ev.event_date + ' (' + ev.session + ')')}${row('Hall', ev.hall)}${row('Customer', ev.customer)}${row('Phone', ev.phone)}${row('Guests', ev.guests)}${ev.menu_name ? row('Menu: ' + ev.menu_name, ev.guests + ' x ' + rs(ev.menu_price)) : ''}${ev.menu_items ? `<tr><td colspan="2" style="white-space:pre-wrap;font-size:13px">${x(ev.menu_items)}</td></tr>` : ''}${row('Notes', ev.notes)}
 ${row('Total', rs(ev.total))}${ev.event_payments.map(p => row('Paid ' + new Date(p.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' }) + ' (' + p.method + ')', rs(p.amount))).join('')}
 ${row('Total paid', rs(paid))}${row('Balance', rs(ev.total - paid))}</table><p>${x(thankYou(tenant))}</p>`)
     w.document.close()

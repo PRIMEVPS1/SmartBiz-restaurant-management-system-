@@ -2251,3 +2251,10 @@ DROP POLICY IF EXISTS bpk_write ON banquet_packages;
 CREATE POLICY bpk_write ON banquet_packages FOR ALL TO authenticated
   USING (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager'))
   WITH CHECK (tenant_id = get_tenant_id() AND my_role() IN ('owner','manager'));
+
+-- ===== PATCH 42: banquet menu on the bill + guest register details =====
+ALTER TABLE events ADD COLUMN IF NOT EXISTS menu_name TEXT;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS menu_price NUMERIC(12,2);
+ALTER TABLE events ADD COLUMN IF NOT EXISTS menu_items TEXT;
+ALTER TABLE stays ADD COLUMN IF NOT EXISTS address TEXT;
+ALTER TABLE stays ADD COLUMN IF NOT EXISTS nationality TEXT;

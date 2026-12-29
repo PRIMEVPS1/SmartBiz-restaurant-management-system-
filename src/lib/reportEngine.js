@@ -227,6 +227,12 @@ export const REPORTS = [
 ]
 
 REPORTS.push(
+  { id: 'guest_register', group: 'Hotel', title: 'Guest register (keep 3 years)', needs: ['stays', 'rooms'], build: ({ stays, rooms }) => {
+      const rm = byId(rooms)
+      const columns = [{ key: 'in', label: 'Arrival', type: 'datetime' }, { key: 'out', label: 'Departure', type: 'datetime' }, { key: 'room', label: 'Room', type: 'text' }, { key: 'guest', label: 'Guest', type: 'text' }, { key: 'idno', label: 'NIC / Passport', type: 'text' }, { key: 'nationality', label: 'Nationality', type: 'text' }, { key: 'address', label: 'Address', type: 'text' }, { key: 'phone', label: 'Phone', type: 'text' }, { key: 'guests', label: 'Guests', type: 'int' }]
+      const rows = (stays || []).map(s => ({ in: s.check_in, out: s.check_out || '', room: String(rm[s.room_id]?.number || ''), guest: s.guest_name, idno: s.id_no || '', nationality: s.nationality || '', address: s.address || '', phone: s.guest_phone || '', guests: n(s.guests) }))
+      return { columns, rows }
+  } },
   { id: 'occupancy', group: 'Hotel', title: 'Occupancy, ADR & RevPAR', needs: ['stays', 'rooms'], build: ({ stays, rooms }, range) => {
       const count = (rooms || []).length, rows = []
       const next = d => { const x = new Date(d); x.setDate(x.getDate() + 1); return x }
